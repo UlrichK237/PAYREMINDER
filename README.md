@@ -1,6 +1,10 @@
-# PayReminder — Suivi des dettes clients & relances automatisées (Cameroun)
+# Ékiéh (`ekieh`) — Suivi des dettes clients & relances automatisées (Afrique)
 
-**PayReminder** est une plateforme SaaS multi-tenant en français conçue pour les commerçants, écoles et PME au Cameroun afin de suivre les créances en **FCFA (XAF)**, automatiser les relances **WhatsApp** et **SMS**, encaisser par **Mobile Money** (MTN MoMo / Orange Money) et éditer des reçus et rapports PDF.
+**Ékiéh** (*Vos créances sous contrôle*) est une plateforme SaaS multi-tenant en français conçue pour les commerçants, écoles et PME en **Afrique** (Cameroun, Sénégal, Côte d’Ivoire actifs par défaut ; catalogue de 12 pays modélisés avec devises `XAF`, `XOF`, `NGN`, `GHS`, `KES`). Elle permet de suivre les créances, automatiser les relances **WhatsApp** et **SMS**, encaisser par **Mobile Money** local (MTN MoMo, Orange Money, Wave, Moov Money, Airtel Money, M-Pesa) et éditer des reçus et rapports PDF.
+
+> Configuration centralisée :
+> - **Marque** : `src/config/brand.ts` et `server/config.ts` (`BRAND_NAME = "Ékiéh"`, `BRAND_NAME_ASCII = "Ekieh"` pour `SMS_SENDER_ID` <= 11 car., `BRAND_SLUG = "ekieh"` pour les exports, paquets et clés de stockage avec repli `payreminder_*`).
+> - **Pays, devises, fuseaux & moyens de paiement** : `src/config/countries.ts` (contrôlé en production par `ENABLED_COUNTRIES`).
 
 ---
 
@@ -44,14 +48,15 @@ Toutes les clés secrètes restent exclusivement côté serveur (aucun préfixe 
 | --- | --- |
 | `FIREBASE_SERVICE_ACCOUNT_JSON` | Compte de service Firebase Admin JSON (sinon `applicationDefault()`) |
 | `CRON_SECRET` | Secret obligatoire (`x-cron-secret`) pour les routes `/api/cron/*` et `/api/reports/send-monthly` |
-| `OTP_PEPPER`, `ALLOWED_PHONE_PREFIXES` | Secret HMAC-SHA256 (OTP & liste d'opposition `suppressions`, obligatoire en prod) et préfixes SMS autorisés (défaut `+237`) |
+| `ENABLED_COUNTRIES` | Liste des codes pays ISO actifs côté serveur (`CM` par défaut ; ex. `CM,SN,CI`) |
+| `OTP_PEPPER`, `ALLOWED_PHONE_PREFIXES` | Secret HMAC-SHA256 (OTP & liste d'opposition `suppressions`, obligatoire en prod) et préfixes SMS autorisés (dérivés automatiquement de `ENABLED_COUNTRIES` si vide) |
 | `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_APP_SECRET`, `WHATSAPP_WEBHOOK_VERIFY_TOKEN` | Envoi WhatsApp Cloud API + signature HMAC webhooks Meta |
-| `SMS_PROVIDER_URL`, `SMS_API_KEY`, `SMS_SENDER_ID` | Agrégateur SMS Cameroun (repli automatique ou canal principal) |
+| `SMS_PROVIDER_URL`, `SMS_API_KEY`, `SMS_SENDER_ID` | Agrégateur SMS multi-pays (repli automatique ou canal principal) |
 | `PAYMENT_PROVIDER_URL`, `PAYMENT_API_KEY`, `PAYMENT_WEBHOOK_SECRET` | Génération de liens Mobile Money + signature HMAC webhooks paiement |
 | `EMAIL_PROVIDER_API_KEY`, `EMAIL_FROM_ADDRESS` | Rapports mensuels et notifications cycle de vie abonnement |
 | `SENTRY_DSN`, `VITE_SENTRY_DSN` | Observabilité Sentry optionnelle (serveur et navigateur) |
 
-> Si les clés WhatsApp/SMS/Paiement sont laissées vides, PayReminder fonctionne automatiquement en **mode simulation** sans appel externe réel.
+> Si les clés WhatsApp/SMS/Paiement sont laissées vides, l'application fonctionne automatiquement en **mode simulation** sans appel externe réel.
 
 ---
 

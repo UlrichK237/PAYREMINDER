@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { History, KeyRound, PhoneCall, ShieldCheck, UserPlus, Users } from 'lucide-react';
+import { DEFAULT_CURRENCY_CODE, DEFAULT_TIMEZONE, getCountryConfig } from '../config/countries';
 import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
 import type { AuditLogAction, Channel, Tone } from '../types/payreminder';
@@ -68,6 +69,9 @@ export function SettingsPage() {
   if (!tenant) return null;
 
   const isOwner = demoMode || profile?.role === 'owner';
+  const countryCfg = getCountryConfig(tenant.country);
+  const currency = tenant.currency || DEFAULT_CURRENCY_CODE;
+  const timezone = tenant.timezone || DEFAULT_TIMEZONE;
 
   const handleSaveCompany = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -232,7 +236,7 @@ export function SettingsPage() {
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                Téléphone (+237...)
+                Téléphone ({countryCfg.prefix}...)
               </label>
               <input
                 type="tel"
@@ -255,6 +259,11 @@ export function SettingsPage() {
               />
             </div>
           </div>
+
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Pays &amp; devise : <span className="font-semibold text-slate-700 dark:text-slate-200">{countryCfg.nameFr}</span> ·{' '}
+            <span className="font-num">{currency}</span> · Fuseau <span className="font-num">{timezone}</span>
+          </p>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-slate-100 dark:border-slate-800">
             <div>
@@ -332,12 +341,19 @@ export function SettingsPage() {
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             {messageTemplates.map((tpl) => {
               const currentBody = draftBodies[tpl.id] ?? tpl.body;
-              const livePreview = renderTemplateMessage(currentBody, {
-                nom: 'Marie-Claire Ngo',
-                montant_restant: 25000,
-                echeance: '2026-11-30',
-                entreprise: tenant.name,
-              });
+              const livePreview = renderTemplateMessage(
+                currentBody,
+                {
+                  nom: 'Marie-Claire Ngo',
+                  montant_restant: 25000,
+                  echeance: '2026-11-30',
+                  entreprise: tenant.name,
+                },
+                {
+                  currency,
+                  timezone,
+                }
+              );
 
               return (
                 <div
@@ -461,7 +477,7 @@ export function SettingsPage() {
               <input
                 type="email"
                 required
-                placeholder="email@exemple.cm"
+                placeholder="email@exemple.com"
                 value={inviteEmail}
                 onChange={(e) => setInviteEmail(e.target.value)}
                 className="sm:col-span-5 min-h-[44px] px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
@@ -597,7 +613,7 @@ export function SettingsPage() {
             <div className="space-y-2.5 text-xs">
               {[
                 ['WhatsApp Cloud API (WHATSAPP_ACCESS_TOKEN)', capabilities.whatsappConfigured],
-                ['Passerelle SMS Cameroun (SMS_API_KEY)', capabilities.smsConfigured],
+                ['Passerelle SMS (SMS_API_KEY)', capabilities.smsConfigured],
                 ['Mobile Money (PAYMENT_API_KEY)', capabilities.paymentConfigured],
                 ['Email Rapports (EMAIL_PROVIDER_API_KEY)', capabilities.emailConfigured],
               ].map(([label, ok]) => (
@@ -619,7 +635,7 @@ export function SettingsPage() {
             <ul className="space-y-2.5 text-xs text-slate-600 dark:text-slate-300 leading-relaxed list-disc pl-4">
               <li>Isolation multi-tenant stricte : chaque entreprise ne lit que ses documents sous <code className="font-num">tenants/{'{tenantId}'}</code>.</li>
               <li>Opt-out immédiat : toute réponse « STOP » ou « ARRET » bloque instantanément les relances futures.</li>
-              <li>Horaires respectueux : aucune relance automatique la nuit (fuseau Africa/Douala).</li>
+              <li>Horaires respectueux : aucune relance automatique la nuit (fuseau horaire {timezone}).</li>
               <li>Journalisation immuable de chaque message et de chaque reçu de paiement dans <code className="font-num">messageLogs</code>.</li>
               <li>Aucun message à caractère menaçant ou abusif dans les modèles par défaut.</li>
             </ul>
@@ -657,7 +673,7 @@ export function SettingsPage() {
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
                   <tr>
-                    <th className="px-4 py-3">Date (Douala)</th>
+                    <th className="px-4 py-3">Date ({timezone})</th>
                     <th className="px-4 py-3">Action</th>
                     <th className="px-4 py-3">Détails</th>
                     <th className="px-4 py-3">Acteur</th>
@@ -667,7 +683,7 @@ export function SettingsPage() {
                   {auditLogs.map((entry) => (
                     <tr key={entry.id}>
                       <td className="px-4 py-3 font-num text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                        {formatDateTimeFr(entry.createdAt)}
+                        {formatDateTimeFr(entry.createdAt, timezone)}
                       </td>
                       <td className="px-4 py-3 font-medium text-slate-900 dark:text-white whitespace-nowrap">
                         {AUDIT_ACTION_LABELS[entry.action] || entry.action}

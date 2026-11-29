@@ -106,6 +106,16 @@
           "format": "email",
           "maxLength": 160
         },
+        "country": {
+          "type": "string",
+          "enum": ["CM", "SN", "CI", "BJ", "TG", "ML", "BF", "GA", "CG", "NG", "GH", "KE"],
+          "maxLength": 4
+        },
+        "currency": {
+          "type": "string",
+          "enum": ["XAF", "XOF", "NGN", "GHS", "KES"],
+          "maxLength": 6
+        },
         "plan": {
           "type": "string",
           "enum": ["free", "starter", "pro", "business"],
@@ -317,7 +327,7 @@
     },
     "Debt": {
       "title": "Debt",
-      "description": "Créance client suivie en FCFA (XAF).",
+      "description": "Créance client suivie dans la devise du tenant.",
       "type": "object",
       "properties": {
         "tenantId": {
@@ -445,7 +455,7 @@
         },
         "method": {
           "type": "string",
-          "enum": ["especes", "mtn_momo", "orange_money", "autre"],
+          "enum": ["especes", "mtn_momo", "orange_money", "wave", "moov_money", "airtel_money", "mpesa", "virement", "autre"],
           "maxLength": 20
         },
         "note": {
@@ -782,6 +792,11 @@
         "tenantId": { "type": "string", "maxLength": 128 },
         "planId": { "type": "string", "enum": ["starter", "pro", "business"], "maxLength": 20 },
         "amountFcfa": { "type": "integer" },
+        "currency": {
+          "type": "string",
+          "enum": ["XAF", "XOF", "NGN", "GHS", "KES"],
+          "maxLength": 6
+        },
         "status": { "type": "string", "enum": ["pending", "paid", "failed"], "maxLength": 20 },
         "paymentRef": { "type": "string", "maxLength": 128 },
         "paymentUrl": { "type": "string", "maxLength": 300 },

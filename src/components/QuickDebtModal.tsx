@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { UserPlus, X } from 'lucide-react';
+import { DEFAULT_CURRENCY_CODE, DEFAULT_TIMEZONE, getCountryConfig } from '../config/countries';
 import { useData } from '../context/DataContext';
-import { getTodayDoualaDate } from '../utils/formatters';
+import { getTodayInTimezone } from '../utils/formatters';
 
 interface QuickDebtModalProps {
   open: boolean;
@@ -9,15 +10,18 @@ interface QuickDebtModalProps {
 }
 
 export function QuickDebtModal({ open, onClose }: QuickDebtModalProps) {
-  const { debtors, createDebtor, createDebt } = useData();
+  const { tenant, debtors, createDebtor, createDebt } = useData();
+  const countryCfg = getCountryConfig(tenant?.country);
+  const currency = tenant?.currency || DEFAULT_CURRENCY_CODE;
+  const timezone = tenant?.timezone || DEFAULT_TIMEZONE;
   const [debtorId, setDebtorId] = useState('');
   const [creatingClient, setCreatingClient] = useState(false);
   const [newName, setNewName] = useState('');
-  const [newPhone, setNewPhone] = useState('+2376');
+  const [newPhone, setNewPhone] = useState('');
   const [consentConfirmed, setConsentConfirmed] = useState(false);
   const [amount, setAmount] = useState('');
   const [dueDate, setDueDate] = useState(() => {
-    const d = new Date(`${getTodayDoualaDate()}T12:00:00Z`);
+    const d = new Date(`${getTodayInTimezone(timezone)}T12:00:00Z`);
     d.setUTCDate(d.getUTCDate() + 7);
     return d.toISOString().slice(0, 10);
   });
@@ -34,7 +38,7 @@ export function QuickDebtModal({ open, onClose }: QuickDebtModalProps) {
     setError(null);
     const parsedAmount = parseInt(amount.replace(/\s+/g, ''), 10);
     if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
-      setError('Entrez un montant valide en FCFA.');
+      setError(`Entrez un montant valide en ${currency}.`);
       return;
     }
 
@@ -65,7 +69,7 @@ export function QuickDebtModal({ open, onClose }: QuickDebtModalProps) {
       setAmount('');
       setDescription('');
       setNewName('');
-      setNewPhone('+2376');
+      setNewPhone('');
       setConsentConfirmed(false);
       setCreatingClient(false);
       onClose();
@@ -148,9 +152,9 @@ export function QuickDebtModal({ open, onClose }: QuickDebtModalProps) {
               <input
                 type="tel"
                 required
-                value={newPhone}
+                value={newPhone || countryCfg.prefix}
                 onChange={(e) => setNewPhone(e.target.value)}
-                placeholder="+237677123456"
+                placeholder={countryCfg.examplePhone}
                 className="w-full min-h-[44px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm font-num"
               />
               <label className="flex items-start gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer pt-1">
@@ -168,7 +172,7 @@ export function QuickDebtModal({ open, onClose }: QuickDebtModalProps) {
 
           <div>
             <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
-              2. Montant (FCFA)
+              2. Montant ({currency})
             </label>
             <input
               type="number"

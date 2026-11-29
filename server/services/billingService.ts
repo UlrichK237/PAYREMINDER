@@ -1,8 +1,33 @@
 import { adminDb, FieldValue } from '../firebaseAdmin';
 import type { FieldValueLike, FirestoreLike } from '../types';
-import type { PlanId } from '../../src/types/payreminder';
-import { PLANS } from '../../src/utils/plans';
+import {
+  DEFAULT_CURRENCY_CODE,
+  getCountryConfig,
+  isValidCurrencyCode,
+  type CurrencyCode,
+} from '../../src/config/countries';
+import type { PaymentMethod, PlanId } from '../../src/types/payreminder';
+import { formatMoney } from '../../src/utils/formatters';
+import { getPlanPrice, PLANS } from '../../src/utils/plans';
 import { writeAuditLogInTx } from './auditService';
+
+const ALLOWED_PAYMENT_METHODS: readonly PaymentMethod[] = [
+  'especes',
+  'mtn_momo',
+  'orange_money',
+  'wave',
+  'moov_money',
+  'airtel_money',
+  'mpesa',
+  'virement',
+  'autre',
+];
+
+function sanitizePaymentMethod(value: unknown, fallback: PaymentMethod = 'mtn_momo'): PaymentMethod {
+  return typeof value === 'string' && (ALLOWED_PAYMENT_METHODS as readonly string[]).includes(value)
+    ? (value as PaymentMethod)
+    : fallback;
+}
 
 function isValidPlanId(value: unknown): value is PlanId {
   return typeof value === 'string' && Object.hasOwn(PLANS, value);
@@ -49,7 +74,7 @@ export async function processSubscriptionPaymentConfirmation(
   const cleanPayRef = params.paymentRef.trim();
   const cleanTxRef = params.transactionRef.trim();
   const receivedAmount = Math.round(params.amount);
-  const safeMethod = params.method === 'orange_money' ? 'orange_money' : 'mtn_momo';
+  const safeMethod = sanitizePaymentMethod(params.method, 'mtn_momo');
   const safeAnomSuffix = `${cleanPayRef}_${cleanTxRef}`.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 80);
 
   const billingRef = db.doc(`tenants/${params.tenantId}/billing/${cleanPayRef}`);
@@ -95,6 +120,7 @@ export async function processSubscriptionPaymentConfirmation(
     const billing = billingSnap.data() as {
       planId?: string;
       amountFcfa?: number;
+      currency?: string;
       status?: string;
       receiptNumber?: string;
       createdBy?: string;
@@ -151,8 +177,45 @@ export async function processSubscriptionPaymentConfirmation(
       };
     }
 
+    if (!tenantSnap.exists) {
+      return {
+        ok: false,
+        verified: true,
+        idempotent: false,
+        reason: 'Entreprise introuvable.',
+        paymentRef: cleanPayRef,
+        receivedAmount,
+      };
+    }
+
+    const tenantData = tenantSnap.data() as {
+      country?: string;
+      currency?: string;
+      planStatus?: string;
+      planExpiresAt?: string;
+    };
+
+    const resolvedCurrency: CurrencyCode = isValidCurrencyCode(billing.currency)
+      ? billing.currency
+      : isValidCurrencyCode(tenantData.currency)
+      ? tenantData.currency
+      : tenantData.country
+      ? getCountryConfig(tenantData.country).currency
+      : DEFAULT_CURRENCY_CODE;
+
     const planDef = PLANS[billing.planId];
-    const expectedAmount = planDef.priceFcfa;
+    const expectedAmount = getPlanPrice(billing.planId, resolvedCurrency);
+
+    if (expectedAmount === null) {
+      return {
+        ok: false,
+        verified: true,
+        idempotent: false,
+        reason: `Tarif non défini pour la devise ${resolvedCurrency}.`,
+        paymentRef: cleanPayRef,
+        receivedAmount,
+      };
+    }
 
     // Tout écart de montant est tracé dans paymentAnomalies et le forfait n'est PAS activé
     if (receivedAmount !== expectedAmount || receivedAmount !== Math.round(Number(billing.amountFcfa || 0))) {
@@ -163,7 +226,7 @@ export async function processSubscriptionPaymentConfirmation(
           paymentRef: cleanPayRef,
           transactionRef: cleanTxRef,
           type: 'subscription_amount_mismatch',
-          reason: `Montant reçu (${receivedAmount} FCFA) différent du prix du forfait (${expectedAmount} FCFA)`,
+          reason: `Montant reçu (${formatMoney(receivedAmount, resolvedCurrency, 'fr-FR')}) différent du prix du forfait (${formatMoney(expectedAmount, resolvedCurrency, 'fr-FR')})`,
           receivedAmount,
           expectedAmount,
           appliedAmount: 0,
@@ -183,23 +246,6 @@ export async function processSubscriptionPaymentConfirmation(
         expectedAmount,
       };
     }
-
-    if (!tenantSnap.exists) {
-      return {
-        ok: false,
-        verified: true,
-        idempotent: false,
-        reason: 'Entreprise introuvable.',
-        paymentRef: cleanPayRef,
-        receivedAmount,
-        expectedAmount,
-      };
-    }
-
-    const tenantData = tenantSnap.data() as {
-      planStatus?: string;
-      planExpiresAt?: string;
-    };
 
     let baseExpiryMs = nowMs;
     if (tenantData.planStatus === 'active' && tenantData.planExpiresAt) {
@@ -226,6 +272,7 @@ export async function processSubscriptionPaymentConfirmation(
 
     tx.update(billingRef, {
       status: 'paid',
+      currency: resolvedCurrency,
       receiptNumber,
       transactionRef: cleanTxRef,
       method: safeMethod,
@@ -242,10 +289,11 @@ export async function processSubscriptionPaymentConfirmation(
         action: 'subscription_payment',
         actorUid: billing.createdBy || 'webhook_payment',
         targetId: cleanPayRef,
-        summary: `Abonnement ${planDef.name} activé (${expectedAmount} FCFA, reçu ${receiptNumber})`,
+        summary: `Abonnement ${planDef.name} activé (${formatMoney(expectedAmount, resolvedCurrency, 'fr-FR')}, reçu ${receiptNumber})`,
         metadata: {
           planId: billing.planId,
           amountFcfa: expectedAmount,
+          currency: resolvedCurrency,
           receiptNumber,
           method: safeMethod,
         },

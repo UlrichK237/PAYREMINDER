@@ -2,9 +2,10 @@ import React, { useState } from 'react';
 import Papa from 'papaparse';
 import * as XLSX from 'xlsx';
 import { AlertCircle, CheckCircle2, Upload, X } from 'lucide-react';
+import { DEFAULT_COUNTRY_CODE, getCountryConfig } from '../config/countries';
 import { useData } from '../context/DataContext';
 import type { Channel } from '../types/payreminder';
-import { isValidInternationalPhone, normalizeCameroonPhone } from '../utils/formatters';
+import { isValidInternationalPhone, normalizePhone } from '../utils/formatters';
 
 interface ImportDebtorsModalProps {
   open: boolean;
@@ -48,7 +49,7 @@ export function ImportDebtorsModal({ open, onClose }: ImportDebtorsModalProps) {
       const preferredChannel: Channel = channelRaw.includes('sms') ? 'sms' : 'whatsapp';
       const note = normalizedKeys['note'] || normalizedKeys['remarque'] || '';
 
-      const phone = normalizeCameroonPhone(rawPhone);
+      const phone = normalizePhone(rawPhone, tenant?.country || DEFAULT_COUNTRY_CODE);
       let valid = true;
       let error = '';
       if (!name) {
@@ -140,7 +141,7 @@ export function ImportDebtorsModal({ open, onClose }: ImportDebtorsModalProps) {
               Importer des débiteurs (CSV / Excel)
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Colonnes attendues : nom, telephone (+237...), canal (whatsapp/sms), note
+              Colonnes attendues : nom, telephone ({getCountryConfig(tenant?.country).prefix}...), canal (whatsapp/sms), note
             </p>
           </div>
           <button

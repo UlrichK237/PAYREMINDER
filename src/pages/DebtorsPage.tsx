@@ -2,16 +2,20 @@ import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Ban, CheckCircle2, Edit3, Plus, Search, Trash2, Upload, X } from 'lucide-react';
 import { ImportDebtorsModal } from '../components/ImportDebtorsModal';
+import { DEFAULT_CURRENCY_CODE, DEFAULT_TIMEZONE, getCountryConfig } from '../config/countries';
 import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
 import type { Channel, Debtor } from '../types/payreminder';
-import { formatDateFr, formatFcfa, formatPercent } from '../utils/formatters';
+import { formatDateFr, formatMoney, formatPercent } from '../utils/formatters';
 import { formatQuotaValue, PLANS } from '../utils/plans';
 
 export function DebtorsPage() {
   const { profile, demoMode } = useAuth();
   const { tenant, debtors, debts, createDebtor, updateDebtor, eraseDebtorData } = useData();
   const isOwner = demoMode || profile?.role === 'owner';
+  const countryCfg = getCountryConfig(tenant?.country);
+  const currency = tenant?.currency || DEFAULT_CURRENCY_CODE;
+  const timezone = tenant?.timezone || DEFAULT_TIMEZONE;
   const [search, setSearch] = useState('');
   const [channelFilter, setChannelFilter] = useState<'all' | 'whatsapp' | 'sms' | 'optout'>('all');
   const [importOpen, setImportOpen] = useState(false);
@@ -22,7 +26,7 @@ export function DebtorsPage() {
   const [eraseError, setEraseError] = useState<string | null>(null);
 
   const [name, setName] = useState('');
-  const [phone, setPhone] = useState('+2376');
+  const [phone, setPhone] = useState(countryCfg.prefix);
   const [preferredChannel, setPreferredChannel] = useState<Channel>('whatsapp');
   const [note, setNote] = useState('');
   const [consentConfirmed, setConsentConfirmed] = useState(false);
@@ -56,7 +60,7 @@ export function DebtorsPage() {
   const openCreateModal = () => {
     setEditing(null);
     setName('');
-    setPhone('+2376');
+    setPhone(countryCfg.prefix);
     setPreferredChannel(tenant && PLANS[tenant.plan].whatsappEnabled ? 'whatsapp' : 'sms');
     setNote('');
     setConsentConfirmed(false);
@@ -150,7 +154,7 @@ export function DebtorsPage() {
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Rechercher par nom ou +237..."
+            placeholder={`Rechercher par nom ou ${countryCfg.prefix}...`}
             className="w-full min-h-[44px] pl-10 pr-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-sm"
           />
         </div>
@@ -241,7 +245,7 @@ export function DebtorsPage() {
                         <p className="font-medium text-slate-900 dark:text-white">{d.name}</p>
                         <p className="text-xs text-slate-500 dark:text-slate-400 truncate max-w-xs">
                           {d.note || 'Aucune note'}
-                          {d.promiseDate ? ` · Promesse le ${formatDateFr(d.promiseDate)}` : ''}
+                          {d.promiseDate ? ` · Promesse le ${formatDateFr(d.promiseDate, timezone)}` : ''}
                         </p>
                       </td>
                       <td className="px-4 py-3.5 font-num text-xs text-slate-700 dark:text-slate-300 whitespace-nowrap">
@@ -264,7 +268,7 @@ export function DebtorsPage() {
                         {formatPercent(d.reliabilityScore, 0)}
                       </td>
                       <td className="px-4 py-3.5 text-right font-sans font-semibold tabular-nums text-slate-900 dark:text-white whitespace-nowrap">
-                        {formatFcfa(totalOwed)}
+                        {formatMoney(totalOwed, currency)}
                       </td>
                       <td className="px-4 py-3.5 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-2">
@@ -341,14 +345,14 @@ export function DebtorsPage() {
               </div>
               <div>
                 <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
-                  Téléphone (+237...)
+                  Téléphone ({countryCfg.prefix}...)
                 </label>
                 <input
                   type="tel"
                   required
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
-                  placeholder="+237677123456"
+                  placeholder={countryCfg.examplePhone}
                   className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm font-num"
                 />
               </div>
@@ -374,7 +378,7 @@ export function DebtorsPage() {
                   maxLength={500}
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
-                  placeholder="Ex: Marché Mboppi · Paie généralement le vendredi"
+                  placeholder="Ex: Client régulier · Paie généralement le vendredi"
                   className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
                 />
               </div>

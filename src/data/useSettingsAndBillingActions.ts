@@ -1,5 +1,6 @@
 import type React from 'react';
 import { doc, serverTimestamp, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
+import { DEFAULT_CURRENCY_CODE, getCountryConfig } from '../config/countries';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import type {
   BillingRecord,
@@ -9,8 +10,13 @@ import type {
   Tenant,
   TenantInvite,
 } from '../types/payreminder';
-import { buildEcoleDemoDataset, buildPagnesDemoDataset } from '../utils/demoData';
-import { PLANS } from '../utils/plans';
+import {
+  buildDakarDemoDataset,
+  buildEcoleDemoDataset,
+  buildPagnesDemoDataset,
+  type DemoDatasetKey,
+} from '../utils/demoData';
+import { getPlanPrice, PLANS } from '../utils/plans';
 import { validateTemplateBody } from '../utils/templateValidation';
 import { getAuthHeaders, makeId } from './helpers';
 import type { DataContextValue } from './types';
@@ -20,7 +26,7 @@ interface UseSettingsAndBillingActionsDeps {
   messageTemplates: MessageTemplate[];
   demoMode: boolean;
   userUid?: string;
-  initLocalDemoState: (key: 'pagnes' | 'ecole') => void;
+  initLocalDemoState: (key: DemoDatasetKey) => void;
   setTenant: React.Dispatch<React.SetStateAction<Tenant | null>>;
   setMessageTemplates: React.Dispatch<React.SetStateAction<MessageTemplate[]>>;
   setReminderRules: React.Dispatch<React.SetStateAction<ReminderRule[]>>;
@@ -200,20 +206,27 @@ export function useSettingsAndBillingActions(deps: UseSettingsAndBillingActionsD
   const startPlanCheckout: DataContextValue['startPlanCheckout'] = async (planId) => {
     if (!tenant) throw new Error('Entreprise introuvable.');
     if (demoMode) {
+      const currency = tenant.currency || DEFAULT_CURRENCY_CODE;
+      const planPrice = getPlanPrice(planId, currency);
+      if (planPrice === null) {
+        throw new Error(`La tarification en ${currency} pour le forfait ${PLANS[planId].name} est à définir.`);
+      }
       await upgradePlan(planId);
       const nowIso = new Date().toISOString();
       if (planId !== 'free') {
         const ref = makeId('abo_demo');
+        const countryCfg = getCountryConfig(tenant.country);
         setBillingHistory((prev) => [
           {
             id: ref,
             tenantId: tenant.id,
             planId,
-            amountFcfa: PLANS[planId].priceFcfa,
+            amountFcfa: planPrice,
+            currency,
             status: 'paid',
             paymentRef: ref,
             receiptNumber: `ABO-DEMO-${Date.now().toString().slice(-4)}`,
-            method: 'mtn_momo',
+            method: countryCfg.paymentMethods[0] || 'mtn_momo',
             paidAt: nowIso,
             createdBy: userUid || 'demo_owner_uid',
             createdAt: nowIso,
@@ -276,7 +289,12 @@ export function useSettingsAndBillingActions(deps: UseSettingsAndBillingActionsD
       return;
     }
     if (!tenant || !userUid) return;
-    const ds = key === 'ecole' ? buildEcoleDemoDataset(userUid) : buildPagnesDemoDataset(userUid);
+    const ds =
+      key === 'ecole'
+        ? buildEcoleDemoDataset(userUid)
+        : key === 'dakar'
+          ? buildDakarDemoDataset(userUid)
+          : buildPagnesDemoDataset(userUid);
 
     const batch = writeBatch(db);
     const consentNow = new Date().toISOString();

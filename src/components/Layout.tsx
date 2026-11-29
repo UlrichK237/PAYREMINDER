@@ -19,7 +19,9 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
 import { useTheme } from '../context/ThemeContext';
+import { BRAND_NAME } from '../config/brand';
 import { PLANS } from '../utils/plans';
+import BrandLogo from './BrandLogo';
 
 interface LayoutProps {
   children: React.ReactNode;
@@ -57,8 +59,8 @@ export function Layout({ children, onQuickNewDebt }: LayoutProps) {
       {/* Sidebar Desktop (256px) */}
       <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 sticky top-0 h-screen">
         <div className="px-6 py-5 border-b border-slate-200 dark:border-slate-800">
-          <Link to="/" className="text-xl font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap">
-            PayReminder
+          <Link to="/" aria-label="Ékiéh, accueil" className="block">
+            <BrandLogo variant="full" className="h-9 w-auto text-emerald-700 dark:text-white" />
           </Link>
           {tenant && (
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 truncate">
@@ -227,7 +229,7 @@ export function Layout({ children, onQuickNewDebt }: LayoutProps) {
           />
           <div className="relative w-72 max-w-[85vw] bg-white dark:bg-slate-900 h-full flex flex-col border-r border-slate-200 dark:border-slate-800">
             <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-              <span className="text-lg font-bold text-slate-900 dark:text-white">PayReminder</span>
+              <BrandLogo variant="full" className="h-8 w-auto text-emerald-700 dark:text-white" />
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(false)}

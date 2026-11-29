@@ -12,9 +12,10 @@ import { ConfirmModal } from '../components/ConfirmModal';
 import { PaymentModal } from '../components/PaymentModal';
 import { ReminderPreviewModal } from '../components/ReminderPreviewModal';
 import { DebtStatusLabel } from '../components/StatusText';
+import { DEFAULT_CURRENCY_CODE, DEFAULT_TIMEZONE } from '../config/countries';
 import { useData } from '../context/DataContext';
 import type { Debt, DebtStatus } from '../types/payreminder';
-import { formatDateFr, formatFcfa, getDaysOverdue } from '../utils/formatters';
+import { formatDateFr, formatMoney, getDaysOverdue, getTodayInTimezone } from '../utils/formatters';
 import { downloadPaymentReceiptPdf } from '../utils/pdfGenerator';
 
 interface DebtsPageProps {
@@ -191,6 +192,9 @@ function getDebtSortRank(status: DebtStatus): number {
 
 export function DebtsPage({ onOpenNewDebt }: DebtsPageProps) {
   const { tenant, debts, payments, debtors, cancelDebt } = useData();
+  const currency = tenant?.currency || DEFAULT_CURRENCY_CODE;
+  const timezone = tenant?.timezone || DEFAULT_TIMEZONE;
+  const today = getTodayInTimezone(timezone);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | DebtStatus>('all');
   const [selectedDebtForPayment, setSelectedDebtForPayment] = useState<Debt | null>(null);
@@ -224,7 +228,7 @@ export function DebtsPage({ onOpenNewDebt }: DebtsPageProps) {
       const rankDiff = getDebtSortRank(a.status) - getDebtSortRank(b.status);
       if (rankDiff !== 0) return rankDiff;
       if (a.status === 'en_retard') {
-        const overdueDiff = getDaysOverdue(b.dueDate) - getDaysOverdue(a.dueDate);
+        const overdueDiff = getDaysOverdue(b.dueDate, today) - getDaysOverdue(a.dueDate, today);
         if (overdueDiff !== 0) return overdueDiff;
       }
       if (a.status === 'en_cours' || a.status === 'partiellement_payee') {
@@ -232,7 +236,7 @@ export function DebtsPage({ onOpenNewDebt }: DebtsPageProps) {
       }
       return b.dueDate.localeCompare(a.dueDate);
     });
-  }, [debts, search, statusFilter]);
+  }, [debts, search, statusFilter, today]);
 
   const handleDownloadLatestReceipt = (debt: Debt) => {
     if (!tenant) return;
@@ -330,7 +334,7 @@ export function DebtsPage({ onOpenNewDebt }: DebtsPageProps) {
           {/* Vue Mobile (< md) : cartes */}
           <div className="md:hidden space-y-3">
             {filtered.map((d) => {
-              const daysOverdue = getDaysOverdue(d.dueDate);
+              const daysOverdue = getDaysOverdue(d.dueDate, today);
               const hasPayment = payments.some((p) => p.debtId === d.id);
               const isActive = d.status !== 'payee' && d.status !== 'annulee';
               const isPaid = d.status === 'payee';
@@ -359,7 +363,7 @@ export function DebtsPage({ onOpenNewDebt }: DebtsPageProps) {
                         </p>
                       ) : (
                         <p className="text-2xl font-bold font-sans tabular-nums text-slate-900 dark:text-white mt-0.5 whitespace-nowrap">
-                          {formatFcfa(d.remainingAmount)}
+                          {formatMoney(d.remainingAmount, currency)}
                         </p>
                       )}
                     </div>
@@ -367,7 +371,7 @@ export function DebtsPage({ onOpenNewDebt }: DebtsPageProps) {
                     <div className="flex flex-col items-end gap-1.5 shrink-0">
                       <DebtStatusLabel status={d.status} daysOverdue={daysOverdue} pill />
                       <p className="text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">
-                        Échéance {formatDateFr(d.dueDate)}
+                        Échéance {formatDateFr(d.dueDate, timezone)}
                       </p>
                     </div>
                   </div>
@@ -425,7 +429,7 @@ export function DebtsPage({ onOpenNewDebt }: DebtsPageProps) {
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {filtered.map((d) => {
-                    const daysOverdue = getDaysOverdue(d.dueDate);
+                    const daysOverdue = getDaysOverdue(d.dueDate, today);
                     const hasPayment = payments.some((p) => p.debtId === d.id);
                     const isActive = d.status !== 'payee' && d.status !== 'annulee';
                     const isPaid = d.status === 'payee';
@@ -440,13 +444,13 @@ export function DebtsPage({ onOpenNewDebt }: DebtsPageProps) {
                           </p>
                         </td>
                         <td className="px-4 py-3.5 text-xs whitespace-nowrap text-slate-700 dark:text-slate-300">
-                          {formatDateFr(d.dueDate)}
+                          {formatDateFr(d.dueDate, timezone)}
                         </td>
                         <td className="px-4 py-3.5 whitespace-nowrap">
                           <DebtStatusLabel status={d.status} daysOverdue={daysOverdue} pill />
                         </td>
                         <td className="px-4 py-3.5 text-right font-sans tabular-nums text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">
-                          {formatFcfa(d.initialAmount)}
+                          {formatMoney(d.initialAmount, currency)}
                         </td>
                         <td className="px-4 py-3.5 text-right whitespace-nowrap">
                           {isPaid ? (
@@ -455,7 +459,7 @@ export function DebtsPage({ onOpenNewDebt }: DebtsPageProps) {
                             </span>
                           ) : (
                             <span className="font-sans font-bold tabular-nums text-slate-900 dark:text-white">
-                              {formatFcfa(d.remainingAmount)}
+                              {formatMoney(d.remainingAmount, currency)}
                             </span>
                           )}
                         </td>
@@ -511,7 +515,7 @@ export function DebtsPage({ onOpenNewDebt }: DebtsPageProps) {
         open={Boolean(debtToCancel)}
         title="Annuler cette dette ?"
         description={`Voulez-vous vraiment annuler la créance de ${debtToCancel?.debtorName} (${
-          debtToCancel ? formatFcfa(debtToCancel.remainingAmount) : ''
+          debtToCancel ? formatMoney(debtToCancel.remainingAmount, currency) : ''
         }) ? Les relances automatiques s'arrêteront immédiatement.`}
         confirmLabel="Oui, annuler la dette"
         danger

@@ -9,12 +9,20 @@ import {
 } from '../config';
 import { logger as defaultLogger, type LoggerLike } from '../logger';
 import type { AppProviders, DocRefLike, FieldValueLike, FirestoreLike, ServerSecrets } from '../types';
+import { BRAND_SLUG } from '../../src/config/brand';
+import {
+  DEFAULT_CURRENCY_CODE,
+  DEFAULT_TIMEZONE,
+  getCountryConfig,
+  isValidCurrencyCode,
+  type CurrencyCode,
+} from '../../src/config/countries';
 import type { Channel, PlanId, Tone } from '../../src/types/payreminder';
 import { DEFAULT_TEMPLATES } from '../../src/utils/defaults';
 import {
-  getCurrentDoualaMonth,
+  getCurrentMonthInTimezone,
   getDaysOverdue,
-  getTodayDoualaDate,
+  getTodayInTimezone,
   pickEscalatedTone,
   renderTemplateMessage,
 } from '../../src/utils/formatters';
@@ -235,10 +243,20 @@ export async function sendReminderForDebt(
   const tenantData = tenantSnap.data() as {
     name: string;
     phone?: string;
+    country?: string;
+    currency?: string;
+    timezone?: string;
     plan?: string;
     autoEscalate?: boolean;
     fallbackToSms?: boolean;
   };
+  const countryCfg = getCountryConfig(tenantData.country);
+  const tenantTimezone = tenantData.timezone || countryCfg.timezone || DEFAULT_TIMEZONE;
+  const tenantCurrency: CurrencyCode = isValidCurrencyCode(tenantData.currency)
+    ? tenantData.currency
+    : tenantData.country
+    ? countryCfg.currency
+    : DEFAULT_CURRENCY_CODE;
   const debtData = debtSnap.data() as {
     debtorId: string;
     remainingAmount: number;
@@ -307,9 +325,9 @@ export async function sendReminderForDebt(
     effectiveChannel = debtorData.preferredChannel === 'whatsapp' && whatsappAllowed ? 'whatsapp' : 'sms';
   }
 
-  const todayDouala = getTodayDoualaDate(nowDate);
-  const currentMonth = getCurrentDoualaMonth(nowDate);
-  const daysOverdue = getDaysOverdue(debtData.dueDate, todayDouala);
+  const todayTenant = getTodayInTimezone(tenantTimezone, nowDate);
+  const currentMonth = getCurrentMonthInTimezone(tenantTimezone, nowDate);
+  const daysOverdue = getDaysOverdue(debtData.dueDate, todayTenant);
   const effectiveTone: Tone =
     tone || pickEscalatedTone(daysOverdue, Boolean(tenantData.autoEscalate));
 
@@ -442,7 +460,7 @@ export async function sendReminderForDebt(
 
     const maxDaily = Number(freshTenant.maxRemindersPerDay ?? PLANS[planKey].maxRemindersPerDay);
     const currentDailyCount =
-      freshSec.dailyUsage?.date === todayDouala ? Number(freshSec.dailyUsage.count || 0) : 0;
+      freshSec.dailyUsage?.date === todayTenant ? Number(freshSec.dailyUsage.count || 0) : 0;
 
     if (currentDailyCount >= maxDaily) {
       throw new HttpError(
@@ -506,7 +524,7 @@ export async function sendReminderForDebt(
     tx.set(
       securityRef,
       {
-        dailyUsage: { date: todayDouala, count: currentDailyCount + 1 },
+        dailyUsage: { date: todayTenant, count: currentDailyCount + 1 },
         updatedAt: fieldValue.serverTimestamp(),
       },
       { merge: true }
@@ -566,6 +584,7 @@ export async function sendReminderForDebt(
       tenantId,
       debtId,
       amountFcfa: debtData.remainingAmount,
+      currency: tenantCurrency,
       customerPhone: debtorData.phone,
       customerName: debtorData.name,
       description: debtData.description || 'Règlement créance',
@@ -577,13 +596,20 @@ export async function sendReminderForDebt(
     });
     const paymentUrl = linkRes.paymentUrl;
 
-    const renderedBody = renderTemplateMessage(selectedTpl.body, {
-      nom: debtorData.name,
-      montant_restant: debtData.remainingAmount,
-      echeance: debtData.dueDate,
-      entreprise: tenantData.name,
-      lien_paiement: paymentUrl,
-    }).slice(0, 2000);
+    const renderedBody = renderTemplateMessage(
+      selectedTpl.body,
+      {
+        nom: debtorData.name,
+        montant_restant: debtData.remainingAmount,
+        echeance: debtData.dueDate,
+        entreprise: tenantData.name,
+        lien_paiement: paymentUrl,
+      },
+      {
+        currency: tenantCurrency,
+        timezone: tenantTimezone,
+      }
+    ).slice(0, 2000);
 
     const smsBodyWithStop = appendSmsStopNotice(renderedBody, SMS_MAX_LENGTH);
 
@@ -603,7 +629,7 @@ export async function sendReminderForDebt(
         accessToken: secrets.whatsappAccessToken,
         phoneNumberId: secrets.whatsappPhoneNumberId,
         to: debtorData.phone,
-        templateName: selectedTpl.metaTemplateName || `payreminder_${effectiveTone}_fr`,
+        templateName: selectedTpl.metaTemplateName || `${BRAND_SLUG}_${effectiveTone}_fr`,
         variables: [debtorData.name, String(debtData.remainingAmount), debtData.dueDate, tenantData.name],
         fallbackBody: smsBodyWithStop,
       });
@@ -748,7 +774,7 @@ export async function sendReminderForDebt(
         debtRef,
         sendStateRef,
         currentMonth,
-        todayDouala,
+        todayDouala: todayTenant,
         reservedNowMs: nowMs,
         reservedNowIso,
         previousLastReminderAt: reservation.previousLastReminderAt,

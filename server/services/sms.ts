@@ -1,6 +1,6 @@
 /**
- * Interface abstraite SmsProvider pour brancher tout agrégateur SMS camerounais
- * (Camoo, Nexah, Orange SMS API, MboaSMS, Twilio, etc.).
+ * Interface abstraite SmsProvider pour brancher tout agrégateur SMS africain ou international
+ * (Camoo, Nexah, Orange SMS API, Africa's Talking, Twilio, etc.).
  */
 export interface SmsSendPayload {
   to: string;
@@ -22,7 +22,7 @@ export interface SmsProvider {
 }
 
 export class HttpSmsProvider implements SmsProvider {
-  readonly name = 'HttpGenericCameroonSms';
+  readonly name = 'HttpGenericSms';
   private readonly endpointUrl: string;
   private readonly apiKey: string;
   private readonly defaultSenderId: string;

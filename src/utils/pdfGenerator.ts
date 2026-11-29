@@ -1,14 +1,16 @@
 import { jsPDF } from 'jspdf';
+import { BRAND_NAME, BRAND_SLUG } from '../config/brand';
+import { DEFAULT_CURRENCY_CODE, DEFAULT_TIMEZONE } from '../config/countries';
 import type { Debt, Payment, Tenant } from '../types/payreminder';
-import { formatDateFr, formatDateTimeFr, formatFcfa, formatPercent, PAYMENT_METHOD_LABELS } from './formatters';
+import { formatDateFr, formatDateTimeFr, formatMoney, formatPercent, PAYMENT_METHOD_LABELS } from './formatters';
 
 function sanitizePdfText(val: string): string {
-  // jsPDF Helvetica gère bien le latin1 et l'espace normale (remplace \u00A0 par espace standard)
-  return val.replace(/\u00A0/g, ' ');
+  // jsPDF Helvetica gère bien le latin1 et l'espace normale (remplace \u00A0 et \u202F par espace standard)
+  return val.replace(/[\u00A0\u202F]/g, ' ');
 }
 
 /**
- * Génère et télécharge un reçu de paiement officiel en PDF (FCFA).
+ * Génère et télécharge un reçu de paiement officiel en PDF dans la devise de l'entreprise.
  */
 export function downloadPaymentReceiptPdf(params: {
   tenant: Tenant;
@@ -16,6 +18,8 @@ export function downloadPaymentReceiptPdf(params: {
   debt: Debt;
 }): void {
   const { tenant, payment, debt } = params;
+  const currency = tenant.currency || DEFAULT_CURRENCY_CODE;
+  const timezone = tenant.timezone || DEFAULT_TIMEZONE;
   const doc = new jsPDF({ unit: 'mm', format: 'a5' });
 
   doc.setFillColor(4, 120, 87);
@@ -47,7 +51,7 @@ export function downloadPaymentReceiptPdf(params: {
   row('Téléphone entreprise', tenant.phone);
   row('Client / Débiteur', payment.debtorName);
   row('Objet de la créance', debt.description || 'Créance client');
-  row('Date du règlement', formatDateTimeFr(payment.paidAt));
+  row('Date du règlement', formatDateTimeFr(payment.paidAt, timezone));
   row('Mode de paiement', PAYMENT_METHOD_LABELS[payment.method]);
 
   doc.setDrawColor(226, 232, 240);
@@ -62,13 +66,13 @@ export function downloadPaymentReceiptPdf(params: {
   doc.text('Montant encaissé', 18, y + 4);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(15);
-  doc.text(sanitizePdfText(formatFcfa(payment.amount)), 130, y + 5, { align: 'right' });
+  doc.text(sanitizePdfText(formatMoney(payment.amount, currency, 'fr-FR')), 130, y + 5, { align: 'right' });
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9.5);
   doc.setTextColor(51, 65, 85);
   doc.text(
-    sanitizePdfText(`Solde restant dû : ${formatFcfa(debt.remainingAmount)}`),
+    sanitizePdfText(`Solde restant dû : ${formatMoney(debt.remainingAmount, currency, 'fr-FR')}`),
     18,
     y + 14
   );
@@ -84,18 +88,18 @@ export function downloadPaymentReceiptPdf(params: {
   doc.setFontSize(8);
   doc.setTextColor(148, 163, 184);
   doc.text(
-    sanitizePdfText(`Document généré par PayReminder · Fuseau horaire ${tenant.timezone}`),
+    sanitizePdfText(`Document généré par ${BRAND_NAME} · Fuseau horaire ${timezone}`),
     12,
     195
   );
 
-  doc.save(`recu-${payment.receiptNumber}.pdf`);
+  doc.save(`recu-${BRAND_SLUG}-${payment.receiptNumber}.pdf`);
 }
 
 /**
  * Génère et télécharge le rapport financier mensuel en PDF.
  */
-export function downloadMonthlyReportPdf(params: {
+export interface MonthlyReportPdfParams {
   tenant: Tenant;
   monthLabel: string;
   monthKey: string;
@@ -106,9 +110,31 @@ export function downloadMonthlyReportPdf(params: {
   remindersSent: number;
   payments: Payment[];
   overdueDebts: Debt[];
-}): void {
+}
+
+/**
+ * Construit le document jsPDF du rapport financier mensuel.
+ */
+export function buildMonthlyReportPdf(params: MonthlyReportPdfParams): {
+  doc: jsPDF;
+  filename: string;
+  renderedText: string;
+} {
   const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+  const renderedLines: string[] = [];
+  const pushText = (
+    text: string,
+    x: number,
+    yPos: number,
+    options?: Parameters<jsPDF['text']>[3]
+  ) => {
+    const clean = sanitizePdfText(text);
+    renderedLines.push(clean);
+    doc.text(clean, x, yPos, options);
+  };
   const { tenant, monthLabel, monthKey, totalDue, collectedThisMonth, recoveryRate, overdueCount, remindersSent, payments, overdueDebts } = params;
+  const currency = tenant.currency || DEFAULT_CURRENCY_CODE;
+  const timezone = tenant.timezone || DEFAULT_TIMEZONE;
 
   doc.setFillColor(15, 23, 42);
   doc.rect(0, 0, 210, 32, 'F');
@@ -128,8 +154,8 @@ export function downloadMonthlyReportPdf(params: {
   y += 8;
 
   const kpis = [
-    ['Total restant dû', formatFcfa(totalDue)],
-    ['Encaissé sur la période', formatFcfa(collectedThisMonth)],
+    ['Total restant dû', formatMoney(totalDue, currency, 'fr-FR')],
+    ['Encaissé sur la période', formatMoney(collectedThisMonth, currency, 'fr-FR')],
     ['Taux de récupération', formatPercent(recoveryRate)],
     ['Dossiers en retard', `${overdueCount}`],
     ['Relances envoyées', `${remindersSent}`],
@@ -166,9 +192,9 @@ export function downloadMonthlyReportPdf(params: {
       }
       doc.setFont('helvetica', 'normal');
       doc.setTextColor(15, 23, 42);
-      doc.text(sanitizePdfText(`${formatDateFr(p.paidAt)} · ${p.debtorName} (${PAYMENT_METHOD_LABELS[p.method]})`), 14, y);
+      doc.text(sanitizePdfText(`${formatDateFr(p.paidAt, timezone)} · ${p.debtorName} (${PAYMENT_METHOD_LABELS[p.method]})`), 14, y);
       doc.setFont('helvetica', 'bold');
-      doc.text(sanitizePdfText(formatFcfa(p.amount)), 196, y, { align: 'right' });
+      doc.text(sanitizePdfText(formatMoney(p.amount, currency, 'fr-FR')), 196, y, { align: 'right' });
       y += 6;
     }
   }
@@ -192,12 +218,35 @@ export function downloadMonthlyReportPdf(params: {
     }
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(15, 23, 42);
-    doc.text(sanitizePdfText(`${d.debtorName} · Échéance ${formatDateFr(d.dueDate)}`), 14, y);
+    pushText(`${d.debtorName} · Échéance ${formatDateFr(d.dueDate, timezone)}`, 14, y);
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(185, 28, 28);
-    doc.text(sanitizePdfText(formatFcfa(d.remainingAmount)), 196, y, { align: 'right' });
+    pushText(formatMoney(d.remainingAmount, currency, 'fr-FR'), 196, y, { align: 'right' });
     y += 6;
   }
 
-  doc.save(`rapport-payreminder-${monthKey}.pdf`);
+  const pageCount = doc.getNumberOfPages();
+  const footerText = sanitizePdfText(`Document généré par ${BRAND_NAME} · Fuseau horaire ${timezone}`);
+  for (let p = 1; p <= pageCount; p += 1) {
+    doc.setPage(p);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(148, 163, 184);
+    doc.text(footerText, 14, 287);
+  }
+  renderedLines.push(footerText);
+
+  return {
+    doc,
+    filename: `rapport-${BRAND_SLUG}-${monthKey}.pdf`,
+    renderedText: renderedLines.join('\n'),
+  };
+}
+
+/**
+ * Génère et télécharge le rapport financier mensuel en PDF.
+ */
+export function downloadMonthlyReportPdf(params: MonthlyReportPdfParams): void {
+  const { doc, filename } = buildMonthlyReportPdf(params);
+  doc.save(filename);
 }

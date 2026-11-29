@@ -8,6 +8,8 @@ import {
   hmacPhoneNumber,
   HttpError,
   isProduction as defaultIsProduction,
+  resolveAllowedPhonePrefixes,
+  resolveEnabledCountriesFromEnv,
   resolveOtpPepper,
   resolveTrustProxyHops,
   simulationRoutesEnabled as defaultSimRoutesEnabled,
@@ -20,17 +22,27 @@ import { sendReminderForDebt } from './services/reminderService';
 import { createSmsProvider as defaultCreateSmsProvider } from './services/sms';
 import { analyzeInboundMessage, sendWhatsAppTemplateMessage as defaultSendWhatsApp } from './services/whatsapp';
 import type { AppDeps, DocSnapshotLike, FirestoreLike, FieldValueLike } from './types';
-import type { Channel, PlanId, Tone } from '../src/types/payreminder';
+import { BRAND_NAME, BRAND_TAGLINE } from '../src/config/brand';
+import {
+  DEFAULT_COUNTRY_CODE,
+  DEFAULT_CURRENCY_CODE,
+  DEFAULT_TIMEZONE,
+  getCountryConfig,
+  isValidCurrencyCode,
+  type CurrencyCode,
+} from '../src/config/countries';
+import type { Channel, PaymentMethod, PlanId, Tone } from '../src/types/payreminder';
 import {
   computeDebtStatus,
   DOUALA_TIMEZONE,
-  getCurrentDoualaHour,
-  getCurrentDoualaMonth,
+  formatMoney,
+  getCurrentHourInTimezone,
+  getCurrentMonthInTimezone,
   getDaysOverdue,
-  getTodayDoualaDate,
+  getTodayInTimezone,
   pickEscalatedTone,
 } from '../src/utils/formatters';
-import { PLANS } from '../src/utils/plans';
+import { getPlanPrice, PLANS } from '../src/utils/plans';
 
 const VALID_ID_REGEX = /^[a-zA-Z0-9_-]{1,128}$/;
 
@@ -146,6 +158,38 @@ const LEGACY_OTP_PUBLIC_FIELDS = [
 
 const ACTIVE_DEBT_STATUSES = ['en_cours', 'partiellement_payee', 'en_retard'] as const;
 const CRON_LOCK_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const ALLOWED_PAYMENT_METHODS: readonly PaymentMethod[] = [
+  'especes',
+  'mtn_momo',
+  'orange_money',
+  'wave',
+  'moov_money',
+  'airtel_money',
+  'mpesa',
+  'virement',
+  'autre',
+];
+
+function sanitizePaymentMethod(value: unknown, fallback: PaymentMethod = 'mtn_momo'): PaymentMethod {
+  return typeof value === 'string' && (ALLOWED_PAYMENT_METHODS as readonly string[]).includes(value)
+    ? (value as PaymentMethod)
+    : fallback;
+}
+
+function resolveTenantLocaleContext(tenantData?: {
+  country?: string;
+  currency?: string;
+  timezone?: string;
+}) {
+  const cfg = getCountryConfig(tenantData?.country);
+  const currency: CurrencyCode = isValidCurrencyCode(tenantData?.currency)
+    ? tenantData.currency
+    : tenantData?.country
+    ? cfg.currency
+    : DEFAULT_CURRENCY_CODE;
+  const timezone = tenantData?.timezone || cfg.timezone || DEFAULT_TIMEZONE;
+  return { currency, timezone };
+}
 
 export function getQuarterHourSlotKeyDouala(now = new Date()): string {
   const parts = new Intl.DateTimeFormat('en-CA', {
@@ -554,14 +598,14 @@ export function createApp(deps: AppDeps) {
     excessAmount?: number;
     remainingAmount?: number;
     status?: string;
-    method: 'mtn_momo' | 'orange_money';
+    method: PaymentMethod;
     transactionRef: string;
   }> {
     const cleanRef = params.transactionRef.trim();
     const safeRefSuffix = cleanRef.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 96);
     const safePayDocId = `pay_wh_${safeRefSuffix}`;
     const safeAnomDocId = `anom_${safeRefSuffix}`;
-    const safeMethod = params.method === 'orange_money' ? 'orange_money' : 'mtn_momo';
+    const safeMethod = sanitizePaymentMethod(params.method, 'mtn_momo');
     const receivedAmount = Math.round(params.amount);
 
     const paymentDocRef = db.doc(`tenants/${params.tenantId}/payments/${safePayDocId}`);
@@ -655,6 +699,12 @@ export function createApp(deps: AppDeps) {
       const excessAmount = Math.max(0, receivedAmount - appliedAmount);
       const newRemaining = currentRemaining - appliedAmount;
 
+      const tenantLocale = tenantSnap.exists
+        ? resolveTenantLocaleContext(
+            tenantSnap.data() as { country?: string; currency?: string; timezone?: string }
+          )
+        : { currency: DEFAULT_CURRENCY_CODE, timezone: DEFAULT_TIMEZONE };
+
       const newStatus =
         newRemaining === 0
           ? 'payee'
@@ -665,7 +715,7 @@ export function createApp(deps: AppDeps) {
                 dueDate: debt.dueDate,
                 status: 'partiellement_payee',
               },
-              getTodayDoualaDate(new Date(nowFn()))
+              getTodayInTimezone(tenantLocale.timezone, new Date(nowFn()))
             );
 
       const receiptNumber = `REC-${nowIso.slice(0, 4)}-${cleanRef.slice(-6).toUpperCase()}`;
@@ -751,6 +801,8 @@ export function createApp(deps: AppDeps) {
     const paymentConfigured = Boolean(secrets.paymentProviderUrl && secrets.paymentApiKey);
     const emailConfigured = Boolean(secrets.emailProviderApiKey);
 
+    const enabledCountries = resolveEnabledCountriesFromEnv(secrets.enabledCountries);
+
     res.json({
       whatsappConfigured,
       smsConfigured,
@@ -758,7 +810,9 @@ export function createApp(deps: AppDeps) {
       emailConfigured,
       simulationMode: !whatsappConfigured && !smsConfigured,
       simulationRoutes: simRoutesEnabled,
-      timezone: 'Africa/Douala',
+      timezone: DEFAULT_TIMEZONE,
+      defaultCountry: DEFAULT_COUNTRY_CODE,
+      enabledCountries,
     });
   });
 
@@ -783,9 +837,22 @@ export function createApp(deps: AppDeps) {
         return;
       }
 
-      const tenantData = tenantSnap.data() as { name: string; phone: string };
+      const tenantData = tenantSnap.data() as {
+        name: string;
+        phone: string;
+        country?: string;
+        currency?: string;
+        timezone?: string;
+      };
+      const { currency } = resolveTenantLocaleContext(tenantData);
       const planDef = PLANS[planId];
-      const amountFcfa = planDef.priceFcfa;
+      const amountFcfa = getPlanPrice(planId, currency);
+      if (amountFcfa === null) {
+        res.status(400).json({
+          error: `Le tarif du forfait ${planDef.name} pour la devise ${currency} est à définir.`,
+        });
+        return;
+      }
       const paymentRef = makeDocId('abo');
 
       const secrets = getSecrets();
@@ -794,9 +861,10 @@ export function createApp(deps: AppDeps) {
         tenantId,
         paymentRef,
         amountFcfa,
+        currency,
         customerPhone: tenantData.phone,
         customerName: tenantData.name,
-        description: `Abonnement PayReminder — ${planDef.name}`,
+        description: `Abonnement ${BRAND_NAME} — ${planDef.name}`,
         metadata: {
           type: 'subscription',
           tenantId,
@@ -809,6 +877,7 @@ export function createApp(deps: AppDeps) {
         tenantId,
         planId,
         amountFcfa,
+        currency,
         status: 'pending',
         paymentRef,
         paymentUrl: link.paymentUrl,
@@ -822,6 +891,7 @@ export function createApp(deps: AppDeps) {
         paymentUrl: link.paymentUrl,
         paymentRef,
         amountFcfa,
+        currency,
         planId,
         simulated: link.simulated,
       });
@@ -1036,14 +1106,11 @@ export function createApp(deps: AppDeps) {
         const tenantData = tenantSnap.data() as { phone?: string };
         const phone = (tenantData.phone || '').trim();
         if (!/^\+[1-9][0-9]{7,15}$/.test(phone)) {
-          res.status(400).json({ error: 'Numéro de téléphone de l’entreprise invalide (+237...).' });
+          res.status(400).json({ error: 'Numéro de téléphone de l’entreprise invalide (format international requis).' });
           return;
         }
 
-        const allowedPrefixes = (secrets.allowedPhonePrefixes || '+237')
-          .split(',')
-          .map((p) => p.trim())
-          .filter(Boolean);
+        const allowedPrefixes = resolveAllowedPhonePrefixes(secrets);
         if (allowedPrefixes.length > 0 && !allowedPrefixes.some((prefix) => phone.startsWith(prefix))) {
           res.status(400).json({
             error: `Indicatif téléphonique non autorisé pour la vérification (préfixes acceptés : ${allowedPrefixes.join(', ')}).`,
@@ -1164,7 +1231,7 @@ export function createApp(deps: AppDeps) {
         const smsProvider = createSmsProvider(secrets);
         const sendRes = await smsProvider.sendSms({
           to: phone,
-          message: `PayReminder : votre code de vérification est ${code} (valable 10 minutes).`,
+          message: `Votre code de vérification est ${code} (valable 10 minutes).`,
         });
 
         if (!sendRes.success) {
@@ -1438,9 +1505,6 @@ export function createApp(deps: AppDeps) {
         return;
       }
 
-      const todayDouala = getTodayDoualaDate(nowDate);
-      const currentHour = getCurrentDoualaHour(nowDate);
-
       // Coût optimisé : requête unique collectionGroup sur les dettes actives uniquement
       const activeDebtsSnap = await db
         .collectionGroup('debts')
@@ -1515,11 +1579,18 @@ export function createApp(deps: AppDeps) {
 
         const tenantData = (tenantDoc.data() || {}) as {
           plan?: string;
+          country?: string;
+          currency?: string;
+          timezone?: string;
           quietHoursStart?: number;
           quietHoursEnd?: number;
           autoEscalate?: boolean;
           activeDebtsCount?: number;
         };
+
+        const { timezone: tenantTz } = resolveTenantLocaleContext(tenantData);
+        const tenantToday = getTodayInTimezone(tenantTz, nowDate);
+        const tenantHour = getCurrentHourInTimezone(tenantTz, nowDate);
 
         if (Number(tenantData.activeDebtsCount) !== tenantActiveDebts.length) {
           await tenantDoc.ref.update({
@@ -1548,7 +1619,7 @@ export function createApp(deps: AppDeps) {
 
         const quietStart = Number(tenantData.quietHoursStart ?? 20);
         const quietEnd = Number(tenantData.quietHoursEnd ?? 7);
-        if (isWithinQuietHours(currentHour, quietStart, quietEnd)) {
+        if (isWithinQuietHours(tenantHour, quietStart, quietEnd)) {
           addSkip('quiet_hours', tenantActiveDebts.length);
           lastProcessedTenantId = tenantId;
           return;
@@ -1570,7 +1641,7 @@ export function createApp(deps: AppDeps) {
             ruleLastSentAt?: Record<string, unknown>;
           };
 
-          const daysOffset = getDaysOverdue(debtData.dueDate, todayDouala);
+          const daysOffset = getDaysOverdue(debtData.dueDate, tenantToday);
           const appliedOffsets = Array.isArray(debtData.appliedRuleOffsets)
             ? debtData.appliedRuleOffsets.map((n) => Number(n)).filter((n) => Number.isFinite(n))
             : [];
@@ -1618,7 +1689,7 @@ export function createApp(deps: AppDeps) {
 
           const startHour = Number(matchingRule.allowedStartHour ?? 8);
           const endHour = Number(matchingRule.allowedEndHour ?? 19);
-          if (currentHour < startHour || currentHour >= endHour) {
+          if (tenantHour < startHour || tenantHour >= endHour) {
             addSkip('outside_rule_hours');
             continue;
           }
@@ -1752,7 +1823,7 @@ export function createApp(deps: AppDeps) {
 
         const safeName = escapeHtml(tenant.name || 'Votre entreprise');
         const safePlan = escapeHtml(
-          isValidPlanId(tenant.plan) ? PLANS[tenant.plan].name : tenant.plan || 'PayReminder'
+          isValidPlanId(tenant.plan) ? PLANS[tenant.plan].name : tenant.plan || BRAND_NAME
         );
         const safeExpDate = escapeHtml(tenant.planExpiresAt.slice(0, 10));
 
@@ -1760,8 +1831,8 @@ export function createApp(deps: AppDeps) {
           if (tenant.email) {
             const ok = await sendLifecycleEmail({
               to: tenant.email,
-              subject: `PayReminder — Votre forfait ${safePlan} expire bientôt`,
-              html: `<p>Bonjour ${safeName},</p><p>Votre abonnement PayReminder (${safePlan}) arrive à expiration le ${safeExpDate}. Renouvelez votre forfait depuis la page Abonnement pour éviter toute interruption.</p>`,
+              subject: `${BRAND_NAME} — Votre forfait ${safePlan} expire bientôt`,
+              html: `<p>Bonjour ${safeName},</p><p>Votre abonnement (${safePlan}) arrive à expiration le ${safeExpDate}. Renouvelez votre forfait depuis la page Abonnement pour éviter toute interruption.</p><hr style="border:none;border-top:1px solid #e2e8f0;margin:20px 0" /><p style="font-size:12px;color:#64748b">${escapeHtml(BRAND_NAME)} — ${escapeHtml(BRAND_TAGLINE)}</p>`,
               tenantId: tenantDoc.id,
               eventTag: 'expiry_reminder_5d',
             });
@@ -1792,8 +1863,8 @@ export function createApp(deps: AppDeps) {
           if (privData.expiryNoticeFor !== tenant.planExpiresAt && tenant.email) {
             const ok = await sendLifecycleEmail({
               to: tenant.email,
-              subject: `PayReminder — Abonnement ${safePlan} expiré (période de grâce 3 jours)`,
-              html: `<p>Bonjour ${safeName},</p><p>Votre abonnement PayReminder (${safePlan}) a expiré le ${safeExpDate}. Vous bénéficiez d’une période de grâce de 3 jours avant le retour au forfait Gratuit.</p>`,
+              subject: `${BRAND_NAME} — Abonnement ${safePlan} expiré (période de grâce 3 jours)`,
+              html: `<p>Bonjour ${safeName},</p><p>Votre abonnement (${safePlan}) a expiré le ${safeExpDate}. Vous bénéficiez d’une période de grâce de 3 jours avant le retour au forfait Gratuit.</p><hr style="border:none;border-top:1px solid #e2e8f0;margin:20px 0" /><p style="font-size:12px;color:#64748b">${escapeHtml(BRAND_NAME)} — ${escapeHtml(BRAND_TAGLINE)}</p>`,
               tenantId: tenantDoc.id,
               eventTag: 'expiry_grace_notice',
             });
@@ -1853,6 +1924,13 @@ export function createApp(deps: AppDeps) {
 
       await requireTenantMember(uid, tenantId);
 
+      const tenantSnap = await db.doc(`tenants/${tenantId}`).get();
+      const tenantLocale = tenantSnap.exists
+        ? resolveTenantLocaleContext(
+            tenantSnap.data() as { country?: string; currency?: string; timezone?: string }
+          )
+        : { currency: DEFAULT_CURRENCY_CODE, timezone: DEFAULT_TIMEZONE };
+
       const debtRef = db.doc(`tenants/${tenantId}/debts/${debtId}`);
       const debtSnap = await debtRef.get();
       if (!debtSnap.exists) {
@@ -1885,6 +1963,7 @@ export function createApp(deps: AppDeps) {
         tenantId,
         debtId,
         amountFcfa: Number(debtData.remainingAmount),
+        currency: tenantLocale.currency,
         customerPhone: debtorData.phone,
         customerName: debtorData.name,
         description: debtData.description || 'Règlement créance',
@@ -2273,7 +2352,7 @@ export function createApp(deps: AppDeps) {
       const monthKey =
         typeof req.body?.monthKey === 'string' && /^[0-9]{4}-[0-9]{2}$/.test(req.body.monthKey)
           ? (req.body.monthKey as string)
-          : getCurrentDoualaMonth(nowDate);
+          : getCurrentMonthInTimezone(DEFAULT_TIMEZONE, nowDate);
 
       const tenantsSnap = await db
         .collection('tenants')
@@ -2287,7 +2366,14 @@ export function createApp(deps: AppDeps) {
       let simulatedCount = 0;
 
       for (const tenantDoc of tenantsSnap.docs) {
-        const t = tenantDoc.data() as { name: string; email: string };
+        const t = tenantDoc.data() as {
+          name: string;
+          email: string;
+          country?: string;
+          currency?: string;
+          timezone?: string;
+        };
+        const { currency: tenantCurrency } = resolveTenantLocaleContext(t);
         const [debtsSnap, paymentsSnap] = await Promise.all([
           db.collection(`tenants/${tenantDoc.id}/debts`).get(),
           db.collection(`tenants/${tenantDoc.id}/payments`).get(),
@@ -2326,8 +2412,8 @@ export function createApp(deps: AppDeps) {
 
         const resp = await sendEmail({
           to: t.email,
-          subject: `PayReminder — Rapport ${monthLabel} (${t.name})`,
-          html: `<h2>Rapport mensuel ${safeTenantName}</h2><p>Période : ${safeMonthLabel}</p><p>Restant dû : ${escapeHtml(totalDue)} FCFA</p><p>Encaissé ce mois : ${escapeHtml(collectedThisMonth)} FCFA</p><p>Taux de récupération : ${escapeHtml(recoveryRate)}%</p>`,
+          subject: `${BRAND_NAME} — Rapport ${monthLabel} (${t.name})`,
+          html: `<h2>Rapport mensuel ${safeTenantName}</h2><p>Période : ${safeMonthLabel}</p><p>Restant dû : ${escapeHtml(formatMoney(totalDue, tenantCurrency, 'fr-FR'))}</p><p>Encaissé ce mois : ${escapeHtml(formatMoney(collectedThisMonth, tenantCurrency, 'fr-FR'))}</p><p>Taux de récupération : ${escapeHtml(recoveryRate)}%</p><hr style="border:none;border-top:1px solid #e2e8f0;margin:20px 0" /><p style="font-size:12px;color:#64748b">${escapeHtml(BRAND_NAME)} — ${escapeHtml(BRAND_TAGLINE)}</p>`,
           from: secrets.emailFromAddress,
           apiKey: secrets.emailProviderApiKey,
         });
@@ -2366,7 +2452,15 @@ export function createApp(deps: AppDeps) {
         return;
       }
 
-      const tenant = tenantSnap.data() as { name: string; email: string; plan?: string };
+      const tenant = tenantSnap.data() as {
+        name: string;
+        email: string;
+        plan?: string;
+        country?: string;
+        currency?: string;
+        timezone?: string;
+      };
+      const { currency: tenantCurrency, timezone: tenantTz } = resolveTenantLocaleContext(tenant);
       const planKey: PlanId = isValidPlanId(tenant.plan) ? tenant.plan : 'free';
       if (!PLANS[planKey].reportsEnabled) {
         res.status(403).json({ error: 'Les rapports avancés sont réservés aux forfaits Pro et Business.' });
@@ -2376,7 +2470,7 @@ export function createApp(deps: AppDeps) {
       const targetMonth =
         typeof monthKey === 'string' && /^[0-9]{4}-[0-9]{2}$/.test(monthKey)
           ? monthKey
-          : getCurrentDoualaMonth(new Date(nowFn()));
+          : getCurrentMonthInTimezone(tenantTz, new Date(nowFn()));
 
       const [debtsSnap, paymentsSnap] = await Promise.all([
         db.collection(`tenants/${tenantId}/debts`).get(),
@@ -2423,8 +2517,8 @@ export function createApp(deps: AppDeps) {
 
       const resp = await sendEmail({
         to: tenant.email,
-        subject: `PayReminder — Rapport ${monthLabel} (${tenant.name})`,
-        html: `<h2>Rapport mensuel ${safeTenantName}</h2><p>Période : ${safeMonthLabel}</p><p>Restant dû : ${escapeHtml(totalDue)} FCFA</p><p>Encaissé ce mois : ${escapeHtml(collectedThisMonth)} FCFA</p><p>Taux de récupération : ${escapeHtml(recoveryRate)}%</p>`,
+        subject: `${BRAND_NAME} — Rapport ${monthLabel} (${tenant.name})`,
+        html: `<h2>Rapport mensuel ${safeTenantName}</h2><p>Période : ${safeMonthLabel}</p><p>Restant dû : ${escapeHtml(formatMoney(totalDue, tenantCurrency, 'fr-FR'))}</p><p>Encaissé ce mois : ${escapeHtml(formatMoney(collectedThisMonth, tenantCurrency, 'fr-FR'))}</p><p>Taux de récupération : ${escapeHtml(recoveryRate)}%</p><hr style="border:none;border-top:1px solid #e2e8f0;margin:20px 0" /><p style="font-size:12px;color:#64748b">${escapeHtml(BRAND_NAME)} — ${escapeHtml(BRAND_TAGLINE)}</p>`,
         from: secrets.emailFromAddress,
         apiKey: secrets.emailProviderApiKey,
       });

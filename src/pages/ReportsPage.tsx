@@ -2,14 +2,16 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import Papa from 'papaparse';
 import { Download, FileText, Mail } from 'lucide-react';
+import { BRAND_SLUG } from '../config/brand';
+import { DEFAULT_CURRENCY_CODE, DEFAULT_TIMEZONE } from '../config/countries';
 import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
 import { auth } from '../lib/firebase';
 import {
   formatDateFr,
-  formatFcfa,
+  formatMoney,
   formatPercent,
-  getCurrentDoualaMonth,
+  getCurrentMonthInTimezone,
   PAYMENT_METHOD_LABELS,
 } from '../utils/formatters';
 import { downloadMonthlyReportPdf } from '../utils/pdfGenerator';
@@ -18,7 +20,9 @@ import { PLANS } from '../utils/plans';
 export function ReportsPage() {
   const { demoMode } = useAuth();
   const { tenant, debts, payments, messageLogs } = useData();
-  const [selectedMonth, setSelectedMonth] = useState(getCurrentDoualaMonth());
+  const timezone = tenant?.timezone || DEFAULT_TIMEZONE;
+  const currency = tenant?.currency || DEFAULT_CURRENCY_CODE;
+  const [selectedMonth, setSelectedMonth] = useState(() => getCurrentMonthInTimezone(timezone));
   const [emailStatus, setEmailStatus] = useState<string | null>(null);
   const [sendingEmail, setSendingEmail] = useState(false);
 
@@ -60,9 +64,10 @@ export function ReportsPage() {
   const handleExportCsv = () => {
     const csvRows = reportData.monthPayments.map((p) => ({
       Recu: p.receiptNumber,
-      Date: formatDateFr(p.paidAt),
+      Date: formatDateFr(p.paidAt, timezone),
       Client: p.debtorName,
-      Montant_FCFA: p.amount,
+      Montant: p.amount,
+      Devise: currency,
       Mode: PAYMENT_METHOD_LABELS[p.method],
       Note: p.note,
     }));
@@ -71,7 +76,7 @@ export function ReportsPage() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `rapport-paiements-${selectedMonth}.csv`;
+    a.download = `rapport-${BRAND_SLUG}-paiements-${selectedMonth}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -197,13 +202,13 @@ export function ReportsPage() {
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5">
           <p className="text-xs text-slate-500 dark:text-slate-400">Encaissé ({reportData.monthLabel})</p>
           <p className="text-xl font-bold font-sans tabular-nums text-emerald-700 dark:text-emerald-400 mt-1">
-            {formatFcfa(reportData.collectedThisMonth)}
+            {formatMoney(reportData.collectedThisMonth, currency)}
           </p>
         </div>
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5">
           <p className="text-xs text-slate-500 dark:text-slate-400">Restant dû global</p>
           <p className="text-xl font-bold font-sans tabular-nums text-slate-900 dark:text-white mt-1">
-            {formatFcfa(reportData.totalDue)}
+            {formatMoney(reportData.totalDue, currency)}
           </p>
         </div>
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5">
@@ -227,7 +232,7 @@ export function ReportsPage() {
             Détail des encaissements ({reportData.monthPayments.length})
           </h2>
           <span className="text-xs text-slate-500 dark:text-slate-400">
-            Envoi automatique planifié le 1er de chaque mois à 08h00 (Africa/Douala)
+            Envoi automatique planifié le 1er de chaque mois à 08h00 ({timezone})
           </span>
         </div>
         {reportData.monthPayments.length === 0 ? (
@@ -253,14 +258,14 @@ export function ReportsPage() {
                       {p.receiptNumber}
                     </td>
                     <td className="px-4 py-3 text-xs text-slate-700 dark:text-slate-300">
-                      {formatDateFr(p.paidAt)}
+                      {formatDateFr(p.paidAt, timezone)}
                     </td>
                     <td className="px-4 py-3 font-medium text-slate-900 dark:text-white">{p.debtorName}</td>
                     <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-300">
                       {PAYMENT_METHOD_LABELS[p.method]}
                     </td>
                     <td className="px-4 py-3 text-right font-sans font-semibold tabular-nums text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
-                      {formatFcfa(p.amount)}
+                      {formatMoney(p.amount, currency)}
                     </td>
                   </tr>
                 ))}

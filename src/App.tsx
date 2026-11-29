@@ -6,6 +6,7 @@ import { QuickDebtModal } from './components/QuickDebtModal';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { DataProvider, useData } from './context/DataContext';
 import { ThemeProvider } from './context/ThemeContext';
+import { BRAND_NAME } from './config/brand';
 
 const AuthPage = lazy(() => import('./pages/AuthPage').then((m) => ({ default: m.AuthPage })));
 const BillingPage = lazy(() => import('./pages/BillingPage').then((m) => ({ default: m.BillingPage })));
@@ -33,7 +34,7 @@ function AppRoutes() {
   if (!authReady) {
     return (
       <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex items-center justify-center">
-        <div className="text-sm text-slate-500 dark:text-slate-400">Chargement de PayReminder...</div>
+        <div className="text-sm text-slate-500 dark:text-slate-400">Chargement de {BRAND_NAME}...</div>
       </div>
     );
   }

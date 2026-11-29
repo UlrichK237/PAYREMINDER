@@ -1,9 +1,22 @@
+import type { CountryCode, CurrencyCode } from '../config/countries';
+
+export type { CountryCode, CurrencyCode };
+
 export type PlanId = 'free' | 'starter' | 'pro' | 'business';
 export type UserRole = 'owner' | 'staff';
 export type Channel = 'whatsapp' | 'sms';
 export type Tone = 'amical' | 'ferme' | 'dernier_avis';
 export type DebtStatus = 'en_cours' | 'partiellement_payee' | 'payee' | 'en_retard' | 'annulee';
-export type PaymentMethod = 'especes' | 'mtn_momo' | 'orange_money' | 'autre';
+export type PaymentMethod =
+  | 'especes'
+  | 'mtn_momo'
+  | 'orange_money'
+  | 'wave'
+  | 'moov_money'
+  | 'airtel_money'
+  | 'mpesa'
+  | 'virement'
+  | 'autre';
 export type ReminderStatus = 'planifiee' | 'envoyee' | 'delivree' | 'lue' | 'echouee' | 'annulee';
 export type MessageLogStatus = 'simule' | 'envoyee' | 'delivree' | 'lue' | 'echouee' | 'recue';
 export type DetectedIntent = 'opt_out' | 'promise' | 'none';
@@ -16,6 +29,8 @@ export interface Tenant {
   sector: string;
   phone: string;
   email: string;
+  country?: CountryCode;
+  currency?: CurrencyCode;
   plan: PlanId;
   maxDebtors: number;
   maxRemindersPerMonth: number;
@@ -28,7 +43,7 @@ export interface Tenant {
   lastPaymentAt?: string;
   quietHoursStart: number; // ex: 20 (20h00)
   quietHoursEnd: number;   // ex: 7  (07h00)
-  timezone: string;        // 'Africa/Douala'
+  timezone: string;        // ex: 'Africa/Douala'
   autoEscalate: boolean;
   fallbackToSms: boolean;
   activeDebtsCount?: number;
@@ -42,6 +57,7 @@ export interface BillingRecord {
   tenantId: string;
   planId: PlanId;
   amountFcfa: number;
+  currency?: CurrencyCode;
   status: 'pending' | 'paid' | 'failed';
   paymentRef: string;
   paymentUrl?: string;
@@ -221,6 +237,7 @@ export interface PlanDefinition {
   name: string;
   audience: string;
   priceFcfa: number;
+  pricesByCurrency: Record<CurrencyCode, number | null>;
   maxDebtors: number;
   maxRemindersPerMonth: number;
   maxRemindersPerDay: number;

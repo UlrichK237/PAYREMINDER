@@ -1,3 +1,4 @@
+import { BRAND_SLUG } from '../config/brand';
 import type { MessageTemplate, ReminderRule } from '../types/payreminder';
 
 export const DEFAULT_TEMPLATES: Omit<MessageTemplate, 'id' | 'tenantId' | 'updatedAt'>[] = [
@@ -5,19 +6,19 @@ export const DEFAULT_TEMPLATES: Omit<MessageTemplate, 'id' | 'tenantId' | 'updat
     tone: 'amical',
     channel: 'whatsapp',
     body: 'Bonjour {nom}, petit rappel de {entreprise} : il reste {montant_restant} à régler, échéance le {echeance}. Merci de votre confiance.',
-    metaTemplateName: 'payreminder_amical_fr',
+    metaTemplateName: `${BRAND_SLUG}_amical_fr`,
   },
   {
     tone: 'ferme',
     channel: 'whatsapp',
     body: 'Bonjour {nom}, votre solde de {montant_restant} chez {entreprise} est en retard depuis le {echeance}. Merci de régulariser rapidement.',
-    metaTemplateName: 'payreminder_ferme_fr',
+    metaTemplateName: `${BRAND_SLUG}_ferme_fr`,
   },
   {
     tone: 'dernier_avis',
     channel: 'whatsapp',
     body: "Bonjour {nom}, dernier rappel de {entreprise} concernant {montant_restant} impayés. Contactez-nous aujourd'hui pour convenir d'un règlement.",
-    metaTemplateName: 'payreminder_dernier_avis_fr',
+    metaTemplateName: `${BRAND_SLUG}_dernier_avis_fr`,
   },
   {
     tone: 'amical',

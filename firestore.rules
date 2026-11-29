@@ -93,7 +93,7 @@ service cloud.firestore {
           'autoEscalate', 'fallbackToSms', 'ownerId', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
-          'name', 'sector', 'phone', 'email', 'plan', 'maxDebtors',
+          'name', 'sector', 'phone', 'email', 'country', 'currency', 'plan', 'maxDebtors',
           'maxRemindersPerMonth', 'maxRemindersPerDay', 'remindersUsedThisMonth', 'quotaResetMonth',
           'subscriptionDate', 'planExpiresAt', 'planStatus', 'lastPaymentAt',
           'quietHoursStart', 'quietHoursEnd', 'timezone',
@@ -103,6 +103,8 @@ service cloud.firestore {
         data.sector is string && data.sector.size() >= 1 && data.sector.size() <= 80 &&
         isValidPhone(data.phone) &&
         isValidEmail(data.email) &&
+        (!('country' in data) || data.country in ['CM', 'SN', 'CI', 'BJ', 'TG', 'ML', 'BF', 'GA', 'CG', 'NG', 'GH', 'KE']) &&
+        (!('currency' in data) || data.currency in ['XAF', 'XOF', 'NGN', 'GHS', 'KES']) &&
         data.plan in ['free', 'starter', 'pro', 'business'] &&
         data.maxDebtors is int && data.maxDebtors >= 1 &&
         data.maxRemindersPerMonth is int && data.maxRemindersPerMonth >= 0 &&
@@ -211,7 +213,7 @@ service cloud.firestore {
         data.debtorName is string && data.debtorName.size() >= 1 && data.debtorName.size() <= 120 &&
         data.amount is int && data.amount > 0 && data.amount <= 500000000 &&
         data.paidAt is string && data.paidAt.size() >= 10 && data.paidAt.size() <= 40 &&
-        data.method in ['especes', 'mtn_momo', 'orange_money', 'autre'] &&
+        data.method in ['especes', 'mtn_momo', 'orange_money', 'wave', 'moov_money', 'airtel_money', 'mpesa', 'virement', 'autre'] &&
         data.note is string && data.note.size() <= 300 &&
         data.receiptNumber is string && data.receiptNumber.size() >= 4 && data.receiptNumber.size() <= 40 &&
         isValidId(data.createdBy) && data.createdBy == request.auth.uid &&

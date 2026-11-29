@@ -8,32 +8,37 @@ import {
   Database,
   GraduationCap,
   Percent,
+  ShoppingBag,
   Store,
   TrendingUp,
   Wallet,
   X,
 } from 'lucide-react';
 import { DebtStatusLabel } from '../components/StatusText';
+import { DEFAULT_CURRENCY_CODE, DEFAULT_TIMEZONE } from '../config/countries';
 import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
+import type { DemoDatasetKey } from '../utils/demoData';
 import {
   formatDateFr,
-  formatFcfa,
+  formatMoney,
   formatPercent,
-  getCurrentDoualaMonth,
+  getCurrentMonthInTimezone,
   getDaysOverdue,
-  getTodayDoualaDate,
+  getTodayInTimezone,
 } from '../utils/formatters';
 
 export function DashboardPage({ onOpenNewDebt }: { onOpenNewDebt: () => void }) {
   const { demoMode } = useAuth();
   const { tenant, debts, payments, debtors, loadDemoDataset } = useData();
-  const [loadingDemo, setLoadingDemo] = useState<'pagnes' | 'ecole' | null>(null);
+  const [loadingDemo, setLoadingDemo] = useState<DemoDatasetKey | null>(null);
   const [demoFeedback, setDemoFeedback] = useState<string | null>(null);
   const [demoBannerDismissed, setDemoBannerDismissed] = useState(false);
 
-  const currentMonth = getCurrentDoualaMonth();
-  const today = getTodayDoualaDate();
+  const currency = tenant?.currency || DEFAULT_CURRENCY_CODE;
+  const timezone = tenant?.timezone || DEFAULT_TIMEZONE;
+  const currentMonth = getCurrentMonthInTimezone(timezone);
+  const today = getTodayInTimezone(timezone);
 
   const metrics = useMemo(() => {
     const activeDebts = debts.filter((d) => d.status !== 'annulee');
@@ -117,7 +122,7 @@ export function DashboardPage({ onOpenNewDebt }: { onOpenNewDebt: () => void }) 
     ...metrics.months.map((m) => Math.max(m.collected, m.issued))
   );
 
-  const handleLoadDemo = async (key: 'pagnes' | 'ecole') => {
+  const handleLoadDemo = async (key: DemoDatasetKey) => {
     setLoadingDemo(key);
     setDemoFeedback(null);
     try {
@@ -125,7 +130,9 @@ export function DashboardPage({ onOpenNewDebt }: { onOpenNewDebt: () => void }) 
       setDemoFeedback(
         key === 'pagnes'
           ? 'Jeu de données « Vendeuse de pagnes (12 clientes) » chargé.'
-          : 'Jeu de données « École (30 élèves) » chargé.'
+          : key === 'dakar'
+            ? 'Jeu de données « Boutique à Dakar (10 clients) » chargé.'
+            : 'Jeu de données « École (30 élèves) » chargé.'
       );
     } catch (err) {
       setDemoFeedback(err instanceof Error ? err.message : 'Erreur lors du chargement.');
@@ -144,7 +151,7 @@ export function DashboardPage({ onOpenNewDebt }: { onOpenNewDebt: () => void }) 
             <Wallet className="w-4 h-4 text-slate-400 dark:text-slate-500 shrink-0" />
           </div>
           <p className="text-3xl lg:text-2xl font-bold font-sans tabular-nums text-slate-900 dark:text-white">
-            {formatFcfa(metrics.totalDue)}
+            {formatMoney(metrics.totalDue, currency)}
           </p>
           <p className="text-xs text-slate-500 dark:text-slate-400">
             Sur {debts.filter((d) => d.remainingAmount > 0 && d.status !== 'annulee').length} créance(s) active(s)
@@ -157,7 +164,7 @@ export function DashboardPage({ onOpenNewDebt }: { onOpenNewDebt: () => void }) 
             <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
           </div>
           <p className="text-xl sm:text-2xl font-bold font-sans tabular-nums text-emerald-700 dark:text-emerald-400">
-            {formatFcfa(metrics.collectedThisMonth)}
+            {formatMoney(metrics.collectedThisMonth, currency)}
           </p>
           <p className="text-xs text-slate-500 dark:text-slate-400">
             {payments.filter((p) => p.paidAt.slice(0, 7) === currentMonth).length} encaissement(s)
@@ -183,7 +190,7 @@ export function DashboardPage({ onOpenNewDebt }: { onOpenNewDebt: () => void }) 
             <AlertTriangle className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0" />
           </div>
           <p className="text-2xl font-bold font-sans tabular-nums text-red-700 dark:text-red-400">
-            {formatFcfa(metrics.aging.b30_plus.amount)}
+            {formatMoney(metrics.aging.b30_plus.amount, currency)}
           </p>
           <p className="text-xs text-slate-500 dark:text-slate-400">
             {metrics.aging.b30_plus.count} dossier(s) à traiter
@@ -203,7 +210,7 @@ export function DashboardPage({ onOpenNewDebt }: { onOpenNewDebt: () => void }) 
                 </span>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                {tenant?.name} · Boutique de pagnes (12) ou École (30)
+                {tenant?.name} · Pagnes (CM), École (CM) ou Boutique à Dakar (SN)
               </p>
               {demoFeedback && (
                 <p className="text-xs text-emerald-700 dark:text-emerald-400 font-medium">{demoFeedback}</p>
@@ -239,6 +246,15 @@ export function DashboardPage({ onOpenNewDebt }: { onOpenNewDebt: () => void }) 
             </button>
             <button
               type="button"
+              disabled={loadingDemo !== null}
+              onClick={() => void handleLoadDemo('dakar')}
+              className="min-h-[44px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-800 dark:text-slate-200 inline-flex items-center gap-1.5 hover:bg-slate-50 dark:hover:bg-slate-800"
+            >
+              <ShoppingBag className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+              <span>{loadingDemo === 'dakar' ? 'Chargement...' : 'Boutique à Dakar (10)'}</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setDemoBannerDismissed(true)}
               aria-label="Fermer le bandeau de démonstration"
               className="hidden lg:flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
@@ -259,7 +275,7 @@ export function DashboardPage({ onOpenNewDebt }: { onOpenNewDebt: () => void }) 
                 <span>Évolution mensuelle (6 mois)</span>
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Créances émises vs montants encaissés (FCFA)
+                Créances émises vs montants encaissés ({currency})
               </p>
             </div>
             <div className="flex items-center gap-4 text-xs text-slate-600 dark:text-slate-400">
@@ -282,12 +298,12 @@ export function DashboardPage({ onOpenNewDebt }: { onOpenNewDebt: () => void }) 
                 <div key={m.key} className="flex-1 flex flex-col items-center gap-2 h-full justify-end">
                   <div className="w-full flex items-end justify-center gap-1.5 h-40">
                     <div
-                      title={`Émis : ${formatFcfa(m.issued)}`}
+                      title={`Émis : ${formatMoney(m.issued, currency)}`}
                       style={{ height: `${hIssued}%` }}
                       className="w-3 sm:w-4 rounded-t-md bg-slate-200 dark:bg-slate-700 transition-all"
                     />
                     <div
-                      title={`Encaissé : ${formatFcfa(m.collected)}`}
+                      title={`Encaissé : ${formatMoney(m.collected, currency)}`}
                       style={{ height: `${hCollected}%` }}
                       className="w-3 sm:w-4 rounded-t-md bg-emerald-600 dark:bg-emerald-500 transition-all"
                     />
@@ -343,7 +359,7 @@ export function DashboardPage({ onOpenNewDebt }: { onOpenNewDebt: () => void }) 
                       {bucket.label} ({bucket.count})
                     </span>
                     <span className="font-sans font-semibold tabular-nums text-slate-900 dark:text-white">
-                      {formatFcfa(bucket.amount)}
+                      {formatMoney(bucket.amount, currency)}
                     </span>
                   </div>
                   <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
@@ -394,13 +410,13 @@ export function DashboardPage({ onOpenNewDebt }: { onOpenNewDebt: () => void }) 
                   <div className="min-w-0">
                     <p className="text-sm font-medium text-slate-900 dark:text-white truncate">{d.debtorName}</p>
                     <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                      <span>Échéance {formatDateFr(d.dueDate)}</span>
+                      <span>Échéance {formatDateFr(d.dueDate, timezone)}</span>
                       <span>·</span>
                       <DebtStatusLabel status={d.status} />
                     </div>
                   </div>
                   <span className="font-sans text-sm font-semibold tabular-nums text-slate-900 dark:text-white whitespace-nowrap">
-                    {formatFcfa(d.remainingAmount)}
+                    {formatMoney(d.remainingAmount, currency)}
                   </span>
                 </div>
               ))}
@@ -430,11 +446,11 @@ export function DashboardPage({ onOpenNewDebt }: { onOpenNewDebt: () => void }) 
                   <div className="min-w-0">
                     <p className="text-sm font-medium text-slate-900 dark:text-white truncate">{d.debtorName}</p>
                     <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                      Prévu le {formatDateFr(d.dueDate)} · {d.description}
+                      Prévu le {formatDateFr(d.dueDate, timezone)} · {d.description}
                     </p>
                   </div>
                   <span className="font-sans text-sm font-semibold tabular-nums text-slate-900 dark:text-white whitespace-nowrap">
-                    {formatFcfa(d.remainingAmount)}
+                    {formatMoney(d.remainingAmount, currency)}
                   </span>
                 </div>
               ))}

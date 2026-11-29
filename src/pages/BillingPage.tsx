@@ -1,10 +1,18 @@
 import { useState } from 'react';
 import { Check, CreditCard, ExternalLink, Receipt } from 'lucide-react';
+import { DEFAULT_CURRENCY_CODE, DEFAULT_TIMEZONE } from '../config/countries';
 import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
 import type { PlanId, PlanStatus } from '../types/payreminder';
-import { formatDateFr, formatFcfa } from '../utils/formatters';
-import { formatQuotaValue, PLAN_ORDER, PLANS, UNLIMITED_QUOTA } from '../utils/plans';
+import { formatDateFr, formatMoney } from '../utils/formatters';
+import {
+  formatPlanPrice,
+  formatQuotaValue,
+  getPlanPrice,
+  PLAN_ORDER,
+  PLANS,
+  UNLIMITED_QUOTA,
+} from '../utils/plans';
 
 const PLAN_STATUS_META: Record<PlanStatus, { label: string; badgeClass: string }> = {
   active: {
@@ -47,6 +55,9 @@ export function BillingPage() {
   const showSimulationButton = !demoMode && capabilities.simulationRoutes;
   const planStatus: PlanStatus = tenant.planStatus || 'active';
   const statusMeta = PLAN_STATUS_META[planStatus];
+  const currency = tenant.currency || DEFAULT_CURRENCY_CODE;
+  const timezone = tenant.timezone || DEFAULT_TIMEZONE;
+  const currentPlanPrice = getPlanPrice(tenant.plan, currency);
 
   const debtorPct =
     tenant.maxDebtors >= UNLIMITED_QUOTA
@@ -79,16 +90,19 @@ export function BillingPage() {
       }
 
       if (res.paymentUrl && res.paymentRef) {
+        const fallbackPrice = getPlanPrice(planId, currency) ?? PLANS[planId].priceFcfa;
+        const resolvedAmount = res.amountFcfa ?? fallbackPrice;
         setPendingCheckout({
           planId,
           paymentRef: res.paymentRef,
           paymentUrl: res.paymentUrl,
-          amountFcfa: res.amountFcfa ?? PLANS[planId].priceFcfa,
+          amountFcfa: resolvedAmount,
         });
         openPaymentUrlInNewTab(res.paymentUrl);
         setFeedback(
-          `Paiement initié pour ${PLANS[planId].name} (${formatFcfa(
-            res.amountFcfa ?? PLANS[planId].priceFcfa
+          `Paiement initié pour ${PLANS[planId].name} (${formatMoney(
+            resolvedAmount,
+            currency
           )}). Le forfait s’activera automatiquement après confirmation du paiement.`
         );
       }
@@ -129,14 +143,16 @@ export function BillingPage() {
               </span>
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Actif depuis le {formatDateFr(tenant.subscriptionDate)} · Cycle {tenant.quotaResetMonth}
-              {tenant.planExpiresAt ? ` · Expire le ${formatDateFr(tenant.planExpiresAt)}` : ''}
+              Actif depuis le {formatDateFr(tenant.subscriptionDate, timezone)} · Cycle {tenant.quotaResetMonth}
+              {tenant.planExpiresAt ? ` · Expire le ${formatDateFr(tenant.planExpiresAt, timezone)}` : ''}
             </p>
           </div>
           <span className="font-sans text-sm font-bold tabular-nums text-slate-900 dark:text-white">
-            {PLANS[tenant.plan].priceFcfa === 0
+            {currentPlanPrice === 0
               ? 'Gratuit'
-              : `${formatFcfa(PLANS[tenant.plan].priceFcfa)} / mois`}
+              : currentPlanPrice === null
+                ? 'Tarif à définir'
+                : `${formatMoney(currentPlanPrice, currency)} / mois`}
           </span>
         </div>
 
@@ -176,7 +192,7 @@ export function BillingPage() {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 p-4 rounded-xl">
             <div className="space-y-0.5 text-xs">
               <p className="font-semibold text-slate-900 dark:text-white">
-                Paiement en attente — {PLANS[pendingCheckout.planId].name} ({formatFcfa(pendingCheckout.amountFcfa)})
+                Paiement en attente — {PLANS[pendingCheckout.planId].name} ({formatMoney(pendingCheckout.amountFcfa, currency)})
               </p>
               <p className="text-slate-500 dark:text-slate-400 font-num">
                 Référence : {pendingCheckout.paymentRef}
@@ -219,6 +235,8 @@ export function BillingPage() {
           const plan = PLANS[planId];
           const isCurrent = tenant.plan === planId;
           const isFreeDisabled = planId === 'free' && !demoMode && !isCurrent;
+          const priceForCurrency = getPlanPrice(planId, currency);
+          const isPriceUndefined = priceForCurrency === null;
           return (
             <div
               key={planId}
@@ -235,7 +253,11 @@ export function BillingPage() {
                     {plan.name}
                   </h3>
                   <p className="text-xl font-bold font-sans tabular-nums text-emerald-700 dark:text-emerald-400 mt-2">
-                    {plan.priceFcfa === 0 ? '0\u00A0FCFA' : `${formatFcfa(plan.priceFcfa)} / mois`}
+                    {priceForCurrency === null
+                      ? formatPlanPrice(planId, currency)
+                      : priceForCurrency === 0
+                        ? formatMoney(0, currency)
+                        : `${formatMoney(priceForCurrency, currency)} / mois`}
                   </p>
                 </div>
 
@@ -251,10 +273,10 @@ export function BillingPage() {
 
               <button
                 type="button"
-                disabled={isCurrent || !isOwner || upgrading !== null || isFreeDisabled}
+                disabled={isCurrent || !isOwner || upgrading !== null || isFreeDisabled || isPriceUndefined}
                 onClick={() => void handleSelectPlan(planId)}
                 className={`w-full min-h-[44px] rounded-xl text-xs font-semibold transition-colors ${
-                  isCurrent || isFreeDisabled
+                  isCurrent || isFreeDisabled || isPriceUndefined
                     ? 'bg-slate-100 dark:bg-slate-800 text-slate-500 cursor-default'
                     : 'bg-emerald-700 hover:bg-emerald-800 text-white disabled:opacity-50'
                 }`}
@@ -263,11 +285,13 @@ export function BillingPage() {
                   ? 'Forfait actuel'
                   : isFreeDisabled
                     ? 'Inclus par défaut'
-                    : upgrading === planId
-                      ? 'Préparation...'
-                      : !isOwner
-                        ? 'Réservé au propriétaire'
-                        : `Choisir ${plan.name}`}
+                    : isPriceUndefined
+                      ? 'Tarif à définir'
+                      : upgrading === planId
+                        ? 'Préparation...'
+                        : !isOwner
+                          ? 'Réservé au propriétaire'
+                          : `Choisir ${plan.name}`}
               </button>
             </div>
           );
@@ -296,10 +320,12 @@ export function BillingPage() {
                   <div>
                     <p className="font-semibold text-slate-900 dark:text-white">
                       Forfait {PLANS[item.planId]?.name || item.planId} ·{' '}
-                      <span className="font-sans font-semibold tabular-nums">{formatFcfa(item.amountFcfa)}</span>
+                      <span className="font-sans font-semibold tabular-nums">
+                        {formatMoney(item.amountFcfa, item.currency || currency)}
+                      </span>
                     </p>
                     <p className="text-slate-500 dark:text-slate-400 font-num">
-                      {formatDateFr(item.paidAt || item.createdAt)} · Réf. {item.paymentRef}
+                      {formatDateFr(item.paidAt || item.createdAt, timezone)} · Réf. {item.paymentRef}
                       {item.receiptNumber ? ` · Reçu ${item.receiptNumber}` : ''}
                     </p>
                   </div>

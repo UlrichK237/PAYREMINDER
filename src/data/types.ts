@@ -1,3 +1,5 @@
+import type { CountryCode } from '../config/countries';
+import type { DemoDatasetKey } from '../utils/demoData';
 import type {
   AuditLogEntry,
   BillingRecord,
@@ -24,6 +26,8 @@ export interface ServerCapabilities {
   emailConfigured: boolean;
   simulationMode: boolean;
   simulationRoutes: boolean;
+  defaultCountry?: CountryCode;
+  enabledCountries?: CountryCode[];
 }
 
 export interface CreateDebtorInput {
@@ -103,7 +107,7 @@ export interface DataContextValue {
   simulatePaymentWebhook: (params: {
     debtId: string;
     amount: number;
-    method: 'mtn_momo' | 'orange_money';
+    method: PaymentMethod;
   }) => Promise<void>;
 
   // Paramètres, Sécurité, Équipe & Abonnements
@@ -135,7 +139,7 @@ export interface DataContextValue {
     demoUpgraded?: boolean;
   }>;
   simulateSubscriptionPayment: (paymentRef: string) => Promise<void>;
-  loadDemoDataset: (key: 'pagnes' | 'ecole') => Promise<void>;
+  loadDemoDataset: (key: DemoDatasetKey) => Promise<void>;
   sendPhoneVerificationCode: () => Promise<{ phone: string; devCode?: string }>;
   verifyPhoneVerificationCode: (code: string) => Promise<void>;
 }

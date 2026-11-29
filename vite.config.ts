@@ -3,12 +3,22 @@ import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
 import { defineConfig } from 'vite';
+import { BRAND_DESCRIPTION, BRAND_NAME, BRAND_TAGLINE } from './src/config/brand';
 
 export default defineConfig(() => {
   return {
     plugins: [
       react(),
       tailwindcss(),
+      {
+        name: 'inject-brand-metadata',
+        transformIndexHtml(html: string): string {
+          return html
+            .replace(/%BRAND_NAME%/g, BRAND_NAME)
+            .replace(/%BRAND_TAGLINE%/g, BRAND_TAGLINE)
+            .replace(/%BRAND_DESCRIPTION%/g, BRAND_DESCRIPTION);
+        },
+      },
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.

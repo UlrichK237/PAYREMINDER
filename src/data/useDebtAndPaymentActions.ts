@@ -1,8 +1,9 @@
 import type React from 'react';
 import { doc, serverTimestamp, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
+import { DEFAULT_TIMEZONE } from '../config/countries';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import type { Debt, Debtor, Payment, Tenant } from '../types/payreminder';
-import { computeDebtStatus, getTodayDoualaDate } from '../utils/formatters';
+import { computeDebtStatus, getTodayInTimezone } from '../utils/formatters';
 import { validateDebtInput } from '../utils/validation';
 import { getAuthHeaders, makeId } from './helpers';
 import type { DataContextValue } from './types';
@@ -29,13 +30,17 @@ export function useDebtAndPaymentActions(deps: UseDebtAndPaymentActionsDeps) {
     if (!debtor) throw new Error('Débiteur sélectionné introuvable.');
 
     const id = makeId('det');
-    const issuedAt = getTodayDoualaDate();
-    const status = computeDebtStatus({
-      initialAmount: input.initialAmount,
-      remainingAmount: input.initialAmount,
-      dueDate: input.dueDate,
-      status: 'en_cours',
-    });
+    const tenantToday = getTodayInTimezone(tenant.timezone || DEFAULT_TIMEZONE);
+    const issuedAt = tenantToday;
+    const status = computeDebtStatus(
+      {
+        initialAmount: input.initialAmount,
+        remainingAmount: input.initialAmount,
+        dueDate: input.dueDate,
+        status: 'en_cours',
+      },
+      tenantToday
+    );
     const nowIso = new Date().toISOString();
 
     const newDebt: Debt = {
@@ -117,15 +122,19 @@ export function useDebtAndPaymentActions(deps: UseDebtAndPaymentActionsDeps) {
     }
 
     const newRemaining = debt.remainingAmount - amount;
+    const tenantToday = getTodayInTimezone(tenant.timezone || DEFAULT_TIMEZONE);
     const newStatus =
       newRemaining === 0
         ? 'payee'
-        : computeDebtStatus({
-            initialAmount: debt.initialAmount,
-            remainingAmount: newRemaining,
-            dueDate: debt.dueDate,
-            status: 'partiellement_payee',
-          });
+        : computeDebtStatus(
+            {
+              initialAmount: debt.initialAmount,
+              remainingAmount: newRemaining,
+              dueDate: debt.dueDate,
+              status: 'partiellement_payee',
+            },
+            tenantToday
+          );
 
     const payId = makeId('pay');
     const nowIso = new Date().toISOString();

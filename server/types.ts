@@ -79,6 +79,7 @@ export interface ServerSecrets {
   cronSecret: string;
   otpPepper: string;
   allowedPhonePrefixes: string;
+  enabledCountries?: string;
   allowPlanChangeWithoutPayment: boolean;
   appBaseUrl: string;
 }

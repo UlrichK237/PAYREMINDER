@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { Send, X } from 'lucide-react';
+import { DEFAULT_CURRENCY_CODE, DEFAULT_TIMEZONE } from '../config/countries';
 import { useData } from '../context/DataContext';
 import type { Debt } from '../types/payreminder';
 import {
   getDaysOverdue,
+  getTodayInTimezone,
   pickEscalatedTone,
   renderTemplateMessage,
   TONE_LABELS,
@@ -30,20 +32,30 @@ export function ReminderPreviewModal({
   const isBulk = debtsToRemind.length > 1;
   const whatsappAllowed = PLANS[tenant.plan].whatsappEnabled;
 
+  const tenantTz = tenant.timezone || DEFAULT_TIMEZONE;
+  const tenantCurrency = tenant.currency || DEFAULT_CURRENCY_CODE;
+
   const previews = debtsToRemind.slice(0, 5).map((debt) => {
     const debtor = debtors.find((d) => d.id === debt.debtorId);
-    const days = getDaysOverdue(debt.dueDate);
+    const days = getDaysOverdue(debt.dueDate, getTodayInTimezone(tenantTz));
     const tone = pickEscalatedTone(days, tenant.autoEscalate);
     const channel = whatsappAllowed ? debtor?.preferredChannel || 'sms' : 'sms';
     const tpl =
       messageTemplates.find((t) => t.tone === tone && t.channel === channel) ||
       messageTemplates[0];
-    const message = renderTemplateMessage(tpl?.body || '', {
-      nom: debt.debtorName,
-      montant_restant: debt.remainingAmount,
-      echeance: debt.dueDate,
-      entreprise: tenant.name,
-    });
+    const message = renderTemplateMessage(
+      tpl?.body || '',
+      {
+        nom: debt.debtorName,
+        montant_restant: debt.remainingAmount,
+        echeance: debt.dueDate,
+        entreprise: tenant.name,
+      },
+      {
+        currency: tenantCurrency,
+        timezone: tenantTz,
+      }
+    );
     return {
       debt,
       optOut: Boolean(debtor?.optOut),

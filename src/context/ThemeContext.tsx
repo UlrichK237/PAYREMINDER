@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
+import { readStorageWithFallback, writeStorageKey } from '../config/brand';
 
 type Theme = 'light' | 'dark';
 
@@ -10,12 +11,12 @@ interface ThemeContextValue {
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
-const STORAGE_KEY = 'payreminder_theme';
+const THEME_STORAGE_SUFFIX = 'theme';
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [theme, setThemeState] = useState<Theme>(() => {
     try {
-      const saved = localStorage.getItem(STORAGE_KEY);
+      const saved = readStorageWithFallback(localStorage, THEME_STORAGE_SUFFIX);
       if (saved === 'dark' || saved === 'light') return saved;
       if (window.matchMedia('(prefers-color-scheme: dark)').matches) return 'dark';
     } catch {
@@ -32,7 +33,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       root.classList.remove('dark');
     }
     try {
-      localStorage.setItem(STORAGE_KEY, theme);
+      writeStorageKey(localStorage, THEME_STORAGE_SUFFIX, theme);
     } catch {
       // Ignore storage write errors
     }

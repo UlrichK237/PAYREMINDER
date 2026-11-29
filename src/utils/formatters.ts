@@ -1,17 +1,49 @@
+import {
+  COUNTRIES,
+  DEFAULT_COUNTRY_CODE,
+  DEFAULT_CURRENCY_CODE,
+  DEFAULT_TIMEZONE,
+  getCountryConfig,
+  type CountryCode,
+  type CurrencyCode,
+} from '../config/countries';
 import type { Debt, DebtStatus, PaymentMethod, Tone } from '../types/payreminder';
 
-export const DOUALA_TIMEZONE = 'Africa/Douala';
+export const DOUALA_TIMEZONE = DEFAULT_TIMEZONE;
 
 /**
- * Formate un montant en FCFA (XAF) avec espace insécable comme séparateur de milliers et zéro décimale.
+ * Formate un montant entier dans la devise spécifiée avec Intl.NumberFormat.
+ * Utilise zéro décimale pour les devises sans centimes courants (XAF, XOF).
+ */
+export function formatMoney(
+  amount: number,
+  currency: CurrencyCode = DEFAULT_CURRENCY_CODE,
+  locale?: string
+): string {
+  const safe = Math.round(Number.isFinite(amount) ? amount : 0);
+  const resolvedLocale =
+    locale ??
+    (typeof window !== 'undefined' && typeof navigator !== 'undefined' && navigator.language
+      ? navigator.language
+      : 'fr-FR');
+  const zeroDecimals = currency === 'XAF' || currency === 'XOF';
+  const formatted = new Intl.NumberFormat(resolvedLocale, {
+    style: 'currency',
+    currency,
+    minimumFractionDigits: zeroDecimals ? 0 : 0,
+    maximumFractionDigits: zeroDecimals ? 0 : 0,
+  }).format(safe);
+
+  // Normalise l'espace fine insécable (\u202F) en espace insécable standard (\u00A0) pour un rendu uniforme.
+  return formatted.replace(/\u202F/g, '\u00A0');
+}
+
+/**
+ * Alias de compatibilité pour le formatage explicite en FCFA (XAF).
  * Exemple : 15000 -> "15 000 FCFA"
  */
 export function formatFcfa(amount: number): string {
-  const safe = Math.round(Number.isFinite(amount) ? amount : 0);
-  const absFormatted = Math.abs(safe)
-    .toString()
-    .replace(/\B(?=(\d{3})+(?!\d))/g, '\u00A0');
-  return `${safe < 0 ? '-' : ''}${absFormatted}\u00A0FCFA`;
+  return formatMoney(amount, 'XAF', 'fr-FR');
 }
 
 /**
@@ -28,11 +60,11 @@ export function formatPercent(value: number, digits = 1): string {
 }
 
 /**
- * Retourne la date du jour au format YYYY-MM-DD dans le fuseau Africa/Douala.
+ * Retourne la date du jour au format YYYY-MM-DD dans un fuseau IANA donné.
  */
-export function getTodayDoualaDate(now = new Date()): string {
+export function getTodayInTimezone(timezone: string = DEFAULT_TIMEZONE, now = new Date()): string {
   const formatter = new Intl.DateTimeFormat('en-CA', {
-    timeZone: DOUALA_TIMEZONE,
+    timeZone: timezone || DEFAULT_TIMEZONE,
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
@@ -40,19 +72,27 @@ export function getTodayDoualaDate(now = new Date()): string {
   return formatter.format(now);
 }
 
+export function getTodayDoualaDate(now = new Date()): string {
+  return getTodayInTimezone(DOUALA_TIMEZONE, now);
+}
+
 /**
- * Retourne le mois courant au format YYYY-MM dans le fuseau Africa/Douala.
+ * Retourne le mois courant au format YYYY-MM dans un fuseau IANA donné.
  */
+export function getCurrentMonthInTimezone(timezone: string = DEFAULT_TIMEZONE, now = new Date()): string {
+  return getTodayInTimezone(timezone, now).slice(0, 7);
+}
+
 export function getCurrentDoualaMonth(now = new Date()): string {
   return getTodayDoualaDate(now).slice(0, 7);
 }
 
 /**
- * Retourne l'heure courante (0-23) dans le fuseau Africa/Douala.
+ * Retourne l'heure courante (0-23) dans un fuseau IANA donné.
  */
-export function getCurrentDoualaHour(now = new Date()): number {
+export function getCurrentHourInTimezone(timezone: string = DEFAULT_TIMEZONE, now = new Date()): number {
   const parts = new Intl.DateTimeFormat('fr-FR', {
-    timeZone: DOUALA_TIMEZONE,
+    timeZone: timezone || DEFAULT_TIMEZONE,
     hour: '2-digit',
     hour12: false,
   }).formatToParts(now);
@@ -60,16 +100,20 @@ export function getCurrentDoualaHour(now = new Date()): number {
   return parseInt(hourPart, 10) % 24;
 }
 
+export function getCurrentDoualaHour(now = new Date()): number {
+  return getCurrentHourInTimezone(DOUALA_TIMEZONE, now);
+}
+
 /**
  * Formate une date ISO ou YYYY-MM-DD en français lisible (ex: "24 nov. 2026").
  */
-export function formatDateFr(dateStr: string): string {
+export function formatDateFr(dateStr: string, timezone: string = DEFAULT_TIMEZONE): string {
   if (!dateStr) return '—';
   const normalized = dateStr.length === 10 ? `${dateStr}T12:00:00Z` : dateStr;
   const d = new Date(normalized);
   if (Number.isNaN(d.getTime())) return dateStr;
   return new Intl.DateTimeFormat('fr-FR', {
-    timeZone: DOUALA_TIMEZONE,
+    timeZone: timezone || DEFAULT_TIMEZONE,
     day: '2-digit',
     month: 'short',
     year: 'numeric',
@@ -77,14 +121,14 @@ export function formatDateFr(dateStr: string): string {
 }
 
 /**
- * Formate une date + heure complète dans Africa/Douala.
+ * Formate une date + heure complète dans le fuseau spécifié.
  */
-export function formatDateTimeFr(dateStr: string): string {
+export function formatDateTimeFr(dateStr: string, timezone: string = DEFAULT_TIMEZONE): string {
   if (!dateStr) return '—';
   const d = new Date(dateStr);
   if (Number.isNaN(d.getTime())) return dateStr;
   return new Intl.DateTimeFormat('fr-FR', {
-    timeZone: DOUALA_TIMEZONE,
+    timeZone: timezone || DEFAULT_TIMEZONE,
     day: '2-digit',
     month: 'short',
     year: 'numeric',
@@ -94,7 +138,7 @@ export function formatDateTimeFr(dateStr: string): string {
 }
 
 /**
- * Calcule le nombre de jours de retard par rapport à aujourd'hui (Africa/Douala).
+ * Calcule le nombre de jours de retard par rapport à la date de référence.
  * Positif = en retard de N jours. Négatif = échéance dans N jours.
  */
 export function getDaysOverdue(dueDate: string, referenceDate = getTodayDoualaDate()): number {
@@ -120,34 +164,76 @@ export function computeDebtStatus(
 }
 
 /**
- * Normalise un numéro de téléphone camerounais vers le format E.164 (+237XXXXXXXXX) si possible.
+ * Normalise un numéro de téléphone vers le format E.164 pour le pays indiqué (défaut: CM).
+ * Préserve les numéros déjà saisis avec un autre indicatif international '+' valide.
  */
-export function normalizeCameroonPhone(input: string): string {
+export function normalizePhone(input: string, country: CountryCode = DEFAULT_COUNTRY_CODE): string {
   const cleaned = input.replace(/[\s\-().]/g, '');
-  if (cleaned.startsWith('00237')) {
+  if (!cleaned) return '';
+
+  const cfg = getCountryConfig(country);
+  const digitsPrefix = cfg.prefix.slice(1); // ex: "237"
+
+  // Déjà au format +...
+  if (cleaned.startsWith('+')) {
+    return cleaned;
+  }
+
+  // Format 00<indicatif>...
+  if (cleaned.startsWith('00') && cleaned.length > 4) {
     return `+${cleaned.slice(2)}`;
   }
-  if (cleaned.startsWith('237') && cleaned.length === 12) {
-    return `+${cleaned}`;
+
+  // Format <indicatif><national> sans '+'
+  if (cleaned.startsWith(digitsPrefix)) {
+    const rest = cleaned.slice(digitsPrefix.length);
+    if (cfg.nationalRegex.test(rest)) {
+      return `${cfg.prefix}${rest}`;
+    }
   }
-  if (/^[62][0-9]{8}$/.test(cleaned)) {
-    return `+237${cleaned}`;
+
+  // Format national avec éventuel 0 initial à retirer (NG, GH, KE)
+  const localCandidate =
+    cfg.stripLeadingZero && cleaned.startsWith('0') ? cleaned.slice(1) : cleaned;
+  if (cfg.nationalRegex.test(localCandidate)) {
+    return `${cfg.prefix}${localCandidate}`;
   }
+
   return cleaned;
 }
 
 /**
- * Valide un numéro international (+237... au Cameroun ou format E.164 valide).
+ * Alias de compatibilité : normalise un numéro camerounais vers +237XXXXXXXXX.
+ */
+export function normalizeCameroonPhone(input: string): string {
+  return normalizePhone(input, 'CM');
+}
+
+/**
+ * Valide un numéro au format E.164 international (+[1-9][0-9]{7,15}).
  */
 export function isValidInternationalPhone(phone: string): boolean {
   return /^\+[1-9][0-9]{7,15}$/.test(phone);
 }
 
 /**
- * Valide spécifiquement un numéro camerounais (+237 + 9 chiffres commençant par 6 ou 2).
+ * Valide spécifiquement un numéro E.164 selon les règles nationales du pays donné.
+ */
+export function isValidPhoneForCountry(
+  phone: string,
+  country: CountryCode = DEFAULT_COUNTRY_CODE
+): boolean {
+  const cfg = COUNTRIES[country] || COUNTRIES[DEFAULT_COUNTRY_CODE];
+  if (!phone.startsWith(cfg.prefix)) return false;
+  const nationalPart = phone.slice(cfg.prefix.length);
+  return cfg.nationalRegex.test(nationalPart);
+}
+
+/**
+ * Alias de compatibilité : valide un numéro camerounais (+237 + 9 chiffres commençant par 6 ou 2).
  */
 export function isValidCameroonPhone(phone: string): boolean {
-  return /^\+237[26][0-9]{8}$/.test(phone);
+  return isValidPhoneForCountry(phone, 'CM');
 }
 
 /**
@@ -161,12 +247,21 @@ export function renderTemplateMessage(
     echeance: string;
     entreprise: string;
     lien_paiement?: string;
+  },
+  options?: {
+    currency?: CurrencyCode;
+    timezone?: string;
+    locale?: string;
   }
 ): string {
+  const currency = options?.currency ?? DEFAULT_CURRENCY_CODE;
+  const timezone = options?.timezone ?? DEFAULT_TIMEZONE;
+  const locale = options?.locale ?? 'fr-FR';
+
   let msg = templateBody
     .replace(/\{nom\}/g, vars.nom)
-    .replace(/\{montant_restant\}/g, formatFcfa(vars.montant_restant))
-    .replace(/\{echeance\}/g, formatDateFr(vars.echeance))
+    .replace(/\{montant_restant\}/g, formatMoney(vars.montant_restant, currency, locale))
+    .replace(/\{echeance\}/g, formatDateFr(vars.echeance, timezone))
     .replace(/\{entreprise\}/g, vars.entreprise);
 
   if (vars.lien_paiement && !msg.includes(vars.lien_paiement)) {
@@ -196,6 +291,11 @@ export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
   especes: 'Espèces',
   mtn_momo: 'MTN MoMo',
   orange_money: 'Orange Money',
+  wave: 'Wave',
+  moov_money: 'Moov Money',
+  airtel_money: 'Airtel Money',
+  mpesa: 'M-Pesa',
+  virement: 'Virement bancaire',
   autre: 'Autre',
 };
 

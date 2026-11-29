@@ -21,12 +21,12 @@ function makeSecrets(overrides: Partial<ServerSecrets> = {}): ServerSecrets {
     whatsappAppSecret: 'wa_secret_test',
     smsProviderUrl: '',
     smsApiKey: '',
-    smsSenderId: 'PayReminder',
+    smsSenderId: 'Ekieh',
     paymentProviderUrl: '',
     paymentApiKey: '',
     paymentWebhookSecret: 'pay_secret_test',
     emailProviderApiKey: '',
-    emailFromAddress: 'no-reply@payreminder.cm',
+    emailFromAddress: 'no-reply@ekieh.cm',
     cronSecret: 'cron_secret_test_12345',
     otpPepper: 'test_otp_pepper_secret_32_bytes_ok',
     allowedPhonePrefixes: '+237',
@@ -51,7 +51,7 @@ function setupHarness(options?: {
   cronTimeBudgetMs?: number;
   cronMaxConcurrency?: number;
   trustProxyHops?: number;
-  onSmsSend?: () => void;
+  onSmsSend?: (payload?: { to: string; message: string; senderId?: string }) => void;
 }) {
   let currentNow = options?.nowMs ?? Date.parse('2026-11-25T10:00:00.000Z'); // 11h00 Douala
   const db = new InMemoryFirestore(() => currentNow);
@@ -162,8 +162,8 @@ function setupHarness(options?: {
     providers: {
       createSmsProvider: () => ({
         name: 'test-sms',
-        sendSms: async () => {
-          options?.onSmsSend?.();
+        sendSms: async (payload) => {
+          options?.onSmsSend?.(payload);
           if (options?.smsShouldThrow) {
             throw new Error('SMS gateway timeout');
           }
@@ -1237,6 +1237,210 @@ describe('Routes Express PayReminder (Supertest)', () => {
       .expect(200);
     expect(run4.body.sent).toBe(0);
   });
+
+  // ==========================================================================
+  // Multi-pays, multi-devises, moyens de paiement locaux & fuseaux horaires
+  // ==========================================================================
+  it('Multi-pays : expose enabledCountries sur /api/config/capabilities et dérive les préfixes OTP', async () => {
+    const { app, db } = setupHarness({
+      secrets: {
+        enabledCountries: 'CM,SN',
+        allowedPhonePrefixes: '',
+      },
+    });
+
+    const cap = await request(app).get('/api/config/capabilities').expect(200);
+    expect(cap.body.defaultCountry).toBe('CM');
+    expect(cap.body.enabledCountries).toEqual(['CM', 'SN']);
+
+    await db.doc('tenants/tenant_A').update({
+      country: 'SN',
+      currency: 'XOF',
+      timezone: 'Africa/Dakar',
+      phone: '+221771234567',
+    });
+
+    // +221 autorisé automatiquement via ENABLED_COUNTRIES=CM,SN
+    await request(app)
+      .post('/api/security/send-phone-code')
+      .set('Authorization', 'Bearer token_owner_a')
+      .send({ tenantId: 'tenant_A' })
+      .expect(200);
+
+    // +234 (NG) non activé dans ENABLED_COUNTRIES -> 400
+    await db.doc('tenants/tenant_A').update({ phone: '+2348031234567' });
+    await request(app)
+      .post('/api/security/send-phone-code')
+      .set('Authorization', 'Bearer token_owner_a')
+      .send({ tenantId: 'tenant_A' })
+      .expect(400);
+  });
+
+  it('Multi-pays : accepte Wave en simulation/webhook et gère checkout XOF vs NGN (À définir)', async () => {
+    const { app, db, secrets } = setupHarness();
+
+    await db.doc('tenants/tenant_A').update({
+      country: 'SN',
+      currency: 'XOF',
+      timezone: 'Africa/Dakar',
+      phone: '+221771234567',
+    });
+
+    // Paiement Wave via webhook signé sur une dette
+    const payBody = {
+      tenantId: 'tenant_A',
+      debtId: 'debt_1',
+      amount: 5000,
+      method: 'wave',
+      transactionRef: 'TX-WAVE-001',
+    };
+    const payRes = await request(app)
+      .post('/api/webhooks/payment')
+      .set('x-payment-signature', signBody(payBody, secrets.paymentWebhookSecret))
+      .send(payBody)
+      .expect(200);
+    expect(payRes.body.ok).toBe(true);
+    expect(payRes.body.method).toBe('wave');
+
+    // Checkout XOF (tarif Pro = 15 000 F CFA) -> 200
+    const checkoutXof = await request(app)
+      .post('/api/billing/checkout')
+      .set('Authorization', 'Bearer token_owner_a')
+      .send({ tenantId: 'tenant_A', planId: 'pro' })
+      .expect(200);
+    expect(checkoutXof.body.currency).toBe('XOF');
+    expect(checkoutXof.body.amountFcfa).toBe(15000);
+
+    // Checkout NGN (tarif à définir = null) -> 400
+    await db.doc('tenants/tenant_A').update({
+      country: 'NG',
+      currency: 'NGN',
+      timezone: 'Africa/Lagos',
+    });
+    const checkoutNgn = await request(app)
+      .post('/api/billing/checkout')
+      .set('Authorization', 'Bearer token_owner_a')
+      .send({ tenantId: 'tenant_A', planId: 'pro' })
+      .expect(400);
+    expect(String(checkoutNgn.body.error)).toContain('à définir');
+  });
+
+  it('Multi-pays : le cron évalue les heures calmes selon le fuseau horaire de chaque entreprise', async () => {
+    // 19h30 UTC = 20h30 à Douala (heure calme >= 20h), mais 19h30 à Dakar (actif < 20h)
+    const { app, db, secrets } = setupHarness({
+      nowMs: Date.parse('2026-11-25T19:30:00.000Z'),
+    });
+
+    await db.doc('tenants/tenant_A').update({
+      country: 'CM',
+      currency: 'XAF',
+      timezone: 'Africa/Douala',
+      quietHoursStart: 20,
+      quietHoursEnd: 7,
+    });
+    await db.doc('tenantSecurity/tenant_A').set({
+      tenantId: 'tenant_A',
+      phoneVerified: true,
+      phoneVerifiedNumber: '+237677112233',
+    });
+
+    // Entreprise B au Sénégal (Africa/Dakar = UTC+0 -> 19h30 locale)
+    await db.doc('tenants/tenant_B').update({
+      country: 'SN',
+      currency: 'XOF',
+      timezone: 'Africa/Dakar',
+      phone: '+221771234500',
+      plan: 'starter',
+      maxDebtors: 50,
+      maxRemindersPerMonth: 200,
+      maxRemindersPerDay: 40,
+      remindersUsedThisMonth: 0,
+      quotaResetMonth: '2026-11',
+      quietHoursStart: 20,
+      quietHoursEnd: 7,
+      autoEscalate: false,
+      fallbackToSms: true,
+    });
+    await db.doc('tenantSecurity/tenant_B').set({
+      tenantId: 'tenant_B',
+      phoneVerified: true,
+      phoneVerifiedNumber: '+221771234500',
+    });
+    await db.doc('tenants/tenant_B/debtors/deb_sn_1').set({
+      tenantId: 'tenant_B',
+      name: 'Fatou Diop',
+      phone: '+221771234501',
+      preferredChannel: 'sms',
+      optOut: false,
+      reliabilityScore: 90,
+    });
+    await db.doc('tenants/tenant_B/debts/debt_sn_1').set({
+      tenantId: 'tenant_B',
+      debtorId: 'deb_sn_1',
+      debtorName: 'Fatou Diop',
+      debtorPhone: '+221771234501',
+      initialAmount: 30000,
+      remainingAmount: 30000,
+      issuedAt: '2026-11-10',
+      dueDate: '2026-11-25',
+      status: 'en_cours',
+      description: 'Commande Dakar',
+      reminderCount: 0,
+    });
+    await db.doc('tenants/tenant_B/reminderRules/rule_sn_0').set({
+      tenantId: 'tenant_B',
+      offsetDays: 0,
+      label: 'Jour J',
+      channel: 'sms',
+      tone: 'amical',
+      allowedStartHour: 8,
+      allowedEndHour: 20,
+      maxReminders: 2,
+      enabled: true,
+    });
+
+    const res = await request(app)
+      .post('/api/cron/run-reminders')
+      .set('x-cron-secret', secrets.cronSecret)
+      .expect(200);
+
+    expect(res.body.skipped?.quiet_hours).toBe(1); // tenant_A (Douala 20h30) ignoré
+    expect(res.body.sent).toBe(1); // tenant_B (Dakar 19h30) envoyé
+  });
+
+  it('Marque : le corps des SMS (OTP et relance) ne contient jamais le nom de marque Ékiéh/Ekieh', async () => {
+    const sentMessages: string[] = [];
+    const { app, db } = setupHarness({
+      onSmsSend: (payload) => {
+        if (payload?.message) sentMessages.push(payload.message);
+      },
+    });
+
+    await request(app)
+      .post('/api/security/send-phone-code')
+      .set('Authorization', 'Bearer token_owner_a')
+      .send({ tenantId: 'tenant_A' })
+      .expect(200);
+
+    await db.doc('tenantSecurity/tenant_A').set({
+      tenantId: 'tenant_A',
+      phoneVerified: true,
+      phoneVerifiedNumber: '+237677112233',
+    });
+
+    await request(app)
+      .post('/api/reminders/dispatch')
+      .set('Authorization', 'Bearer token_owner_a')
+      .send({ tenantId: 'tenant_A', debtId: 'debt_1', channel: 'sms', tone: 'amical' })
+      .expect(200);
+
+    expect(sentMessages.length).toBe(2);
+    for (const body of sentMessages) {
+      expect(body.toLowerCase()).not.toContain('ékiéh');
+      expect(body.toLowerCase()).not.toContain('ekieh');
+    }
+  });
 });
+
 
 

@@ -1,4 +1,5 @@
 import pino from 'pino';
+import { BRAND_SLUG } from '../src/config/brand';
 
 export interface LoggerLike {
   info(obj: Record<string, unknown> | string, msg?: string): void;
@@ -94,7 +95,7 @@ export function createLogger(options?: { level?: string; destination?: pino.Dest
   const baseLogger = pino(
     {
       level: options?.level || process.env.LOG_LEVEL || 'info',
-      base: { service: 'payreminder' },
+      base: { service: BRAND_SLUG },
       redact: {
         paths: [
           'req.headers.authorization',

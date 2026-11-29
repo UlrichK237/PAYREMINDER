@@ -1,4 +1,4 @@
-# Architecture de sécurité — PayReminder
+# Architecture de sécurité
 
 ## Principe directeur : Zéro confiance côté navigateur
 
@@ -12,14 +12,14 @@ Toute décision critique liée à la facturation, aux quotas, au moteur de relan
 
 | Méthode & Route | Protection | Description |
 | --- | --- | --- |
-| `GET /api/config/capabilities` | Public (aucun secret exposé) | Indique les capacités actives (`whatsappConfigured`, `smsConfigured`, `simulationMode`, `simulationRoutes`, `timezone`) |
-| `POST /api/billing/checkout` | `requireAuth` + `requireTenantOwner` + `uidRateLimiter` | Crée un paiement d'abonnement `pending` avec le prix officiel `PLANS` |
+| `GET /api/config/capabilities` | Public (aucun secret exposé) | Indique les capacités actives (`whatsappConfigured`, `smsConfigured`, `simulationMode`, `simulationRoutes`, `timezone`, `defaultCountry`, `enabledCountries`) |
+| `POST /api/billing/checkout` | `requireAuth` + `requireTenantOwner` + `uidRateLimiter` | Crée un paiement d'abonnement `pending` avec le tarif officiel de la devise du tenant (`getPlanPrice`) ; refuse (`400`) si le tarif est « À définir » |
 | `POST /api/billing/change-plan` | `requireNonProduction` (`404` en prod) + `requireAuth` + `requireTenantOwner` + `uidRateLimiter` | Changement de forfait dev uniquement si `ALLOW_PLAN_CHANGE_WITHOUT_PAYMENT=true` + log `auditLogs` |
 | `POST /api/debtors/erase` | `requireAuth` + `requireTenantOwner` + `uidRateLimiter` | Effacement complet RGPD du débiteur, dettes, paiements, relances, messageLogs + conservation `suppressions` si opt-out + trace `auditLogs` |
-| `POST /api/security/send-phone-code` | `requireAuth` + `requireTenantOwner` + `phoneCodeIpRateLimiter` (10/h via `ipKeyGenerator(req.ip)`, `TRUST_PROXY_HOPS`) + `phoneCodeRateLimiter` (3/h) | Génère un code OTP HMAC-SHA256 (`OTP_PEPPER`) dans `tenantSecurityPrivate` et applique un plafond global cross-tenant dans `otpDestinations` (max 3/h et 5/24h par numéro, préfixe `ALLOWED_PHONE_PREFIXES`) |
+| `POST /api/security/send-phone-code` | `requireAuth` + `requireTenantOwner` + `phoneCodeIpRateLimiter` (10/h via `ipKeyGenerator(req.ip)`, `TRUST_PROXY_HOPS`) + `phoneCodeRateLimiter` (3/h) | Génère un code OTP HMAC-SHA256 (`OTP_PEPPER`) dans `tenantSecurityPrivate` et applique un plafond global cross-tenant dans `otpDestinations` (max 3/h et 5/24h par numéro, préfixes dérivés de `ENABLED_COUNTRIES` ou `ALLOWED_PHONE_PREFIXES`) |
 | `POST /api/security/verify-phone-code` | `requireAuth` + `requireTenantOwner` + `uidRateLimiter` | Vérifie le code OTP (max 5 essais), active `phoneVerified` + `phoneVerifiedNumber` + trace `auditLogs` |
 | `POST /api/reminders/dispatch` | `requireAuth` + `requireTenantMember` + `uidRateLimiter` | Envoi manuel via `sendReminderForDebt` + trace `auditLogs` (`manual_reminder`) |
-| `POST /api/payments/create-link` | `requireAuth` + `requireTenantMember` + `uidRateLimiter` | Génère un lien Mobile Money depuis `remainingAmount` lu en base |
+| `POST /api/payments/create-link` | `requireAuth` + `requireTenantMember` + `uidRateLimiter` | Génère un lien Mobile Money depuis `remainingAmount` et `currency` lus en base |
 | `POST /api/reports/send-tenant-email` | `requireAuth` + `requireTenantMember` + `uidRateLimiter` | Envoie le rapport mensuel de l'entreprise (forfaits Pro/Business, HTML échappé) |
 | `POST /api/simulate/whatsapp-inbound` | `requireSimulationRoutesEnabled` (`404` en prod) + `requireAuth` + `requireTenantMember` + `uidRateLimiter` | Simule un message entrant WhatsApp (STOP / promesse) |
 | `POST /api/simulate/payment` | `requireSimulationRoutesEnabled` (`404` en prod) + `requireAuth` + `requireTenantMember` + `uidRateLimiter` | Simule un paiement Mobile Money sur une dette |
@@ -28,7 +28,7 @@ Toute décision critique liée à la facturation, aux quotas, au moteur de relan
 | `POST /api/webhooks/whatsapp` | Signature HMAC-SHA256 (`x-hub-signature-256` / `WHATSAPP_APP_SECRET`) | Statuts de livraison + messages entrants (`STOP`, promesses) |
 | `POST /api/webhooks/payment` | Signature HMAC-SHA256 (`PAYMENT_WEBHOOK_SECRET`) | Paiement créance idempotent (rejette `metadata.type === "subscription"`) |
 | `POST /api/webhooks/subscription-payment` | Signature HMAC-SHA256 (`PAYMENT_WEBHOOK_SECRET`) | Activation abonnement uniquement sur montant exact + trace `auditLogs` |
-| `POST /api/cron/run-reminders` | `requireCronSecret` (`x-cron-secret`, `503` si vide) | Relances automatiques (verrou 15 min `cronLocks`, budget 50 s, concurrence 5) |
+| `POST /api/cron/run-reminders` | `requireCronSecret` (`x-cron-secret`, `503` si vide) | Relances automatiques selon `tenant.timezone` (verrou 15 min `cronLocks`, budget 50 s, concurrence 5) |
 | `POST /api/cron/subscriptions` | `requireCronSecret` (`x-cron-secret`, `503` si vide) | Rappels J-5, grâce 3 jours puis retour au forfait Gratuit |
 | `POST /api/reports/send-monthly` | `requireCronSecret` (`x-cron-secret`, `503` si vide) | Envoi planifié des rapports mensuels (Pro/Business, HTML échappé) |
 
@@ -40,11 +40,11 @@ Toute décision critique liée à la facturation, aux quotas, au moteur de relan
 | --- | --- | --- |
 | `/userProfiles/{uid}` | Utilisateur lui-même (`uid == request.auth.uid`, email vérifié) | Création/MAJ limitée à son propre `uid` |
 | `/tenantInvites/{inviteId}` | Propriétaire du tenant ou invité correspondant | Création/MAJ/suppression par le propriétaire uniquement |
-| `/tenants/{tenantId}` | Membres actifs (`isTenantMember`) | Création gratuite atomique avec `users/{uid}` ; MAJ par le propriétaire **sans toucher aux champs privilégiés** (`plan`, `maxDebtors`, `maxRemindersPerMonth`, `maxRemindersPerDay`, `planExpiresAt`, `planStatus`, `remindersUsedThisMonth`, `quotaResetMonth`) ; suppression interdite |
+| `/tenants/{tenantId}` | Membres actifs (`isTenantMember`) | Création gratuite atomique avec `users/{uid}` (validation `country` / `currency` africains supportés) ; MAJ par le propriétaire **sans toucher aux champs privilégiés** (`plan`, `maxDebtors`, `maxRemindersPerMonth`, `maxRemindersPerDay`, `planExpiresAt`, `planStatus`, `remindersUsedThisMonth`, `quotaResetMonth`) ; suppression interdite |
 | `/tenants/{tenantId}/users/{uid}` | Membres actifs | Propriétaire (ou création initiale par `ownerId`) ; rétrogradation/suppression du propriétaire interdite |
 | `/tenants/{tenantId}/debtors/{debtorId}` | Membres actifs | Membres actifs ; création soumise au format E.164 et à la preuve de consentement ; `optOut` irréversible (`true -> false` refusé) |
 | `/tenants/{tenantId}/debts/{debtId}` | Membres actifs | Membres actifs (montants cohérents, `debtorId` existant dans le même tenant) ; champs serveur `appliedRuleOffsets` / `ruleReminderCounts` / `ruleLastSentAt` protégés |
-| `/tenants/{tenantId}/payments/{paymentId}` | Membres actifs | Création par membres actifs (montant > 0), modification/suppression client interdites |
+| `/tenants/{tenantId}/payments/{paymentId}` | Membres actifs | Création par membres actifs (montant > 0, `method` parmi `especes`, `mtn_momo`, `orange_money`, `wave`, `moov_money`, `airtel_money`, `mpesa`, `virement`, `autre`), modification/suppression client interdites |
 | `/tenants/{tenantId}/reminderRules/{ruleId}` | Membres actifs | Propriétaire uniquement (`isTenantOwnerAfter` lors de l'initialisation) |
 | `/tenants/{tenantId}/messageTemplates/{templateId}` | Membres actifs | Propriétaire uniquement (`isTenantOwnerAfter` lors de l'initialisation) |
 | `/tenants/{tenantId}/reminders/{reminderId}` | Membres actifs | **Interdite côté client** (écriture serveur `firebase-admin` uniquement) |

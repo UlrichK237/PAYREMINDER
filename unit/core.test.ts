@@ -10,17 +10,39 @@ import { hmacPhoneCode, hmacPhoneNumber, resolveOtpPepper } from '../../server/c
 import { maskPhoneNumber, sanitizeLogValue, sanitizeStringForLogs } from '../../server/logger';
 import { appendSmsStopNotice, SMS_MAX_LENGTH, SMS_STOP_NOTICE } from '../../server/services/reminderService';
 import {
+  BRAND_NAME,
+  BRAND_NAME_ASCII,
+  BRAND_SLUG,
+  BRAND_TAGLINE,
+  readStorageWithFallback,
+  removeStorageWithFallback,
+  SUPPORT_EMAIL,
+  writeStorageKey,
+} from '../../src/config/brand';
+import {
+  COUNTRY_LIST,
+  getAllowedPrefixesForCountries,
+  getCatalogEnabledCountries,
+  getPaymentMethodsForCountry,
+  resolveEnabledCountryCodes,
+} from '../../src/config/countries';
+import { buildDakarDemoDataset, buildPagnesDemoDataset } from '../../src/utils/demoData';
+import { buildMonthlyReportPdf } from '../../src/utils/pdfGenerator';
+import {
   formatFcfa,
+  formatMoney,
   formatPercent,
   getCurrentDoualaMonth,
   getDaysOverdue,
   isValidCameroonPhone,
   isValidInternationalPhone,
+  isValidPhoneForCountry,
   normalizeCameroonPhone,
+  normalizePhone,
   pickEscalatedTone,
   renderTemplateMessage,
 } from '../../src/utils/formatters';
-import { PLANS, UNLIMITED_QUOTA } from '../../src/utils/plans';
+import { formatPlanPrice, getPlanPrice, PLANS, UNLIMITED_QUOTA } from '../../src/utils/plans';
 import { validateTemplateBody } from '../../src/utils/templateValidation';
 
 describe('Formatters & validation téléphones (Africa/Douala)', () => {
@@ -214,7 +236,7 @@ describe('D1 — Helpers HMAC OTP & liste d’opposition', () => {
           whatsappAppSecret: '',
           smsProviderUrl: '',
           smsApiKey: '',
-          smsSenderId: 'PayReminder',
+          smsSenderId: 'Ekieh',
           paymentProviderUrl: '',
           paymentApiKey: '',
           paymentWebhookSecret: '',
@@ -243,4 +265,152 @@ describe('D1 — Helpers HMAC OTP & liste d’opposition', () => {
     expect(c1).not.toBe(c2);
   });
 });
+
+describe('Configuration de marque, multi-pays, devises et démo Dakar', () => {
+  it('centralise la marque Ékiéh, BRAND_NAME_ASCII strictement alphanumérique et lit les anciennes clés payreminder_* en repli', () => {
+    expect(BRAND_NAME).toBe('Ékiéh');
+    expect(BRAND_NAME.toLocaleUpperCase('fr-FR')).toBe('ÉKIÉH');
+    expect(BRAND_NAME_ASCII).toBe('Ekieh');
+    expect(BRAND_NAME_ASCII).toMatch(/^[A-Za-z0-9]+$/);
+    expect(BRAND_NAME_ASCII.length).toBeLessThanOrEqual(11);
+    expect(BRAND_SLUG).toBe('ekieh');
+    expect(BRAND_SLUG).toMatch(/^[a-z0-9-]+$/);
+    expect(BRAND_TAGLINE).toBe('Vos créances sous contrôle');
+    expect(SUPPORT_EMAIL).toContain('@');
+
+    const backing = new Map<string, string>([['payreminder_theme', 'dark']]);
+    const mockStorage = {
+      get length() {
+        return backing.size;
+      },
+      clear: () => backing.clear(),
+      getItem: (k: string) => backing.get(k) ?? null,
+      key: (i: number) => Array.from(backing.keys())[i] ?? null,
+      removeItem: (k: string) => {
+        backing.delete(k);
+      },
+      setItem: (k: string, v: string) => {
+        backing.set(k, v);
+      },
+    } as Storage;
+
+    expect(readStorageWithFallback(mockStorage, 'theme')).toBe('dark');
+    writeStorageKey(mockStorage, 'theme', 'light');
+    expect(readStorageWithFallback(mockStorage, 'theme')).toBe('light');
+    removeStorageWithFallback(mockStorage, 'theme');
+    expect(readStorageWithFallback(mockStorage, 'theme')).toBeNull();
+  });
+
+  it('génère le rapport PDF de démonstration avec la mention "Ékiéh" et un nom de fichier ASCII', () => {
+    const demo = buildPagnesDemoDataset('demo_user');
+    const demoPayments = demo.payments.map((p, idx) => ({
+      ...p,
+      id: `pay_${idx}`,
+      tenantId: 'demo_tenant',
+      createdAt: p.paidAt,
+    }));
+    const demoDebts = demo.debts
+      .filter((d) => d.status === 'en_retard')
+      .map((d, idx) => ({
+        ...d,
+        id: `debt_${idx}`,
+        tenantId: 'demo_tenant',
+        createdAt: `${d.issuedAt}T08:00:00Z`,
+        updatedAt: `${d.issuedAt}T08:00:00Z`,
+      }));
+
+    const { doc, filename, renderedText } = buildMonthlyReportPdf({
+      tenant: {
+        id: 'demo_tenant',
+        name: demo.businessName,
+        sector: demo.sector,
+        country: demo.country,
+        currency: demo.currency,
+        timezone: demo.timezone,
+        phone: demo.phone,
+        email: 'demo@ekieh.cm',
+        plan: 'pro',
+        planStatus: 'active',
+        subscriptionDate: '2026-11-01T00:00:00Z',
+        maxDebtors: 500,
+        maxRemindersPerMonth: 1000,
+        maxRemindersPerDay: 150,
+        remindersUsedThisMonth: 12,
+        quotaResetMonth: '2026-11',
+        quietHoursStart: 20,
+        quietHoursEnd: 7,
+        autoEscalate: true,
+        fallbackToSms: true,
+        ownerId: 'demo_user',
+        createdAt: '2026-11-01T00:00:00Z',
+        updatedAt: '2026-11-01T00:00:00Z',
+      },
+      monthLabel: 'novembre 2026',
+      monthKey: '2026-11',
+      totalDue: 250000,
+      collectedThisMonth: 125000,
+      recoveryRate: 33.3,
+      overdueCount: demoDebts.length,
+      remindersSent: demo.logs.length,
+      payments: demoPayments,
+      overdueDebts: demoDebts,
+    });
+
+    expect(filename).toBe('rapport-ekieh-2026-11.pdf');
+    expect(renderedText).toContain('Ékiéh');
+    const pdfRaw = doc.output('datauristring');
+    expect(pdfRaw.startsWith('data:application/pdf')).toBe(true);
+    const pageStream = (doc.internal.pages as unknown as string[][])[1]?.join('\n') || '';
+    expect(pageStream).toMatch(/\\311ki\\351h|Ékiéh/);
+  });
+
+  it('modélise 12 pays africains dont CM, SN et CI actifs par défaut', () => {
+    expect(COUNTRY_LIST).toHaveLength(12);
+    expect(getCatalogEnabledCountries().map((c) => c.code)).toEqual(['CM', 'SN', 'CI']);
+    expect(COUNTRY_LIST.filter((c) => !c.enabled)).toHaveLength(9);
+    expect(resolveEnabledCountryCodes('CM,SN,INVALID')).toEqual(['CM', 'SN']);
+    expect(getAllowedPrefixesForCountries(['CM', 'SN'])).toEqual(['+237', '+221']);
+    expect(getPaymentMethodsForCountry('SN')).toContain('wave');
+    expect(getPaymentMethodsForCountry('SN')).toContain('orange_money');
+  });
+
+  it('formate les montants multi-devises avec Intl.NumberFormat', () => {
+    expect(formatMoney(15000, 'XAF', 'fr-FR')).toBe('15\u00A0000\u00A0FCFA');
+    expect(formatMoney(15000, 'XOF', 'fr-FR')).toBe('15\u00A0000\u00A0F\u00A0CFA');
+    expect(formatMoney(25000, 'NGN', 'en-NG')).toContain('25,000');
+    expect(formatMoney(1200, 'GHS', 'en-GH')).toContain('1,200');
+    expect(formatMoney(4500, 'KES', 'en-KE')).toContain('4,500');
+  });
+
+  it('normalise et valide les numéros pour CM, SN, CI, NG et KE', () => {
+    expect(normalizePhone('677123456', 'CM')).toBe('+237677123456');
+    expect(normalizePhone('77 123 45 67', 'SN')).toBe('+221771234567');
+    expect(normalizePhone('07 01 23 45 67', 'CI')).toBe('+2250701234567');
+    expect(normalizePhone('0803 123 4567', 'NG')).toBe('+2348031234567');
+    expect(normalizePhone('0712 345 678', 'KE')).toBe('+254712345678');
+
+    expect(isValidPhoneForCountry('+221771234567', 'SN')).toBe(true);
+    expect(isValidPhoneForCountry('+2250701234567', 'CI')).toBe(true);
+    expect(isValidPhoneForCountry('+2348031234567', 'NG')).toBe(true);
+    expect(isValidPhoneForCountry('+254712345678', 'KE')).toBe(true);
+    expect(isValidPhoneForCountry('+237677123456', 'SN')).toBe(false);
+  });
+
+  it('gère les tarifs par devise et le jeu de démonstration Boutique à Dakar', () => {
+    expect(getPlanPrice('starter', 'XOF')).toBe(5000);
+    expect(getPlanPrice('pro', 'XOF')).toBe(15000);
+    expect(getPlanPrice('business', 'XOF')).toBe(35000);
+    expect(getPlanPrice('starter', 'NGN')).toBeNull();
+    expect(formatPlanPrice('pro', 'NGN')).toBe('À définir');
+
+    const dakar = buildDakarDemoDataset('demo_user');
+    expect(dakar.key).toBe('dakar');
+    expect(dakar.country).toBe('SN');
+    expect(dakar.currency).toBe('XOF');
+    expect(dakar.timezone).toBe('Africa/Dakar');
+    expect(dakar.debtors.every((d) => d.phone.startsWith('+221'))).toBe(true);
+    expect(dakar.payments.some((p) => p.method === 'wave')).toBe(true);
+  });
+});
+
 

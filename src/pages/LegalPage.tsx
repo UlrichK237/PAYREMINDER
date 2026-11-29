@@ -1,5 +1,6 @@
 import { ArrowLeft, Moon, ShieldAlert, Sun } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { BRAND_NAME, SUPPORT_EMAIL } from '../config/brand';
 import { useTheme } from '../context/ThemeContext';
 
 interface LegalPageProps {
@@ -23,7 +24,7 @@ export function LegalPage({ docType }: LegalPageProps) {
               <span>Retour</span>
             </Link>
             <span className="text-lg font-bold tracking-tight text-slate-900 dark:text-white">
-              PayReminder
+              {BRAND_NAME}
             </span>
           </div>
 
@@ -74,10 +75,10 @@ export function LegalPage({ docType }: LegalPageProps) {
           <article className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 sm:p-8 space-y-6 text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
             <div className="space-y-1 border-b border-slate-100 dark:border-slate-800 pb-4">
               <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
-                Politique de confidentialité — PayReminder
+                Politique de confidentialité — {BRAND_NAME}
               </h1>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Protection des données personnelles des commerçants et de leurs clients débiteurs (Cameroun &amp; principes RGPD).
+                Protection des données personnelles des commerçants et de leurs clients débiteurs (Afrique &amp; principes RGPD).
               </p>
             </div>
 
@@ -86,12 +87,12 @@ export function LegalPage({ docType }: LegalPageProps) {
                 1. Rôles : Responsable de traitement &amp; Sous-traitant
               </h2>
               <p>
-                Chaque commerçant, établissement scolaire ou entreprise utilisant PayReminder agit en qualité de{' '}
+                Chaque commerçant, établissement scolaire ou entreprise utilisant {BRAND_NAME} agit en qualité de{' '}
                 <strong>Responsable de traitement</strong> vis-à-vis des données de ses clients débiteurs : il détermine
                 l’existence de la créance, confirme son droit de contacter la personne concernée et décide du suivi.
               </p>
               <p>
-                <strong>PayReminder</strong> agit exclusivement en qualité de <strong>Sous-traitant technique</strong> :
+                <strong>{BRAND_NAME}</strong> agit exclusivement en qualité de <strong>Sous-traitant technique</strong> :
                 la plateforme héberge les données de manière cloisonnée par entreprise, exécute les relances SMS et
                 WhatsApp configurées et génère les reçus de paiement pour le compte du commerçant.
               </p>
@@ -102,8 +103,8 @@ export function LegalPage({ docType }: LegalPageProps) {
                 2. Données personnelles traitées concernant les débiteurs
               </h2>
               <ul className="list-disc pl-5 space-y-1.5">
-                <li>Identité et coordonnées : nom complet, numéro de téléphone international (+237...), canal préféré.</li>
-                <li>Informations de créance : montant initial et restant dû en FCFA (XAF), date d’échéance, motif, historique des paiements et reçus.</li>
+                <li>Identité et coordonnées : nom complet, numéro de téléphone international (format E.164), canal préféré.</li>
+                <li>Informations de créance : montant initial et restant dû dans la devise du commerce, date d’échéance, motif, historique des paiements et reçus.</li>
                 <li>Suivi des échanges et conformité : journal des relances envoyées/reçues, promesses de paiement, statut d’opposition (<code>optOut</code> / STOP), horodatage et auteur de la confirmation du droit de contact.</li>
               </ul>
             </section>
@@ -114,8 +115,8 @@ export function LegalPage({ docType }: LegalPageProps) {
               </h2>
               <ul className="list-disc pl-5 space-y-1.5">
                 <li>Suivi comptable des créances clients et édition de reçus de paiement PDF.</li>
-                <li>Envoi de rappels d’échéance polis par WhatsApp et SMS pendant les horaires autorisés (fuseau Africa/Douala).</li>
-                <li>Mise à disposition de liens de règlement Mobile Money (MTN MoMo / Orange Money).</li>
+                <li>Envoi de rappels d’échéance polis par WhatsApp et SMS pendant les horaires autorisés selon le fuseau horaire du pays de l’entreprise.</li>
+                <li>Mise à disposition de liens de règlement Mobile Money (MTN MoMo, Orange Money, Wave, Moov Money, M-Pesa selon le pays).</li>
                 <li>Prévention du harcèlement (plafonds par jour et sur 7 jours glissants) et blocage immédiat sur réponse « STOP ».</li>
               </ul>
             </section>
@@ -143,8 +144,8 @@ export function LegalPage({ docType }: LegalPageProps) {
                 Le propriétaire de l’entreprise peut effacer à tout moment la fiche d’un débiteur ainsi que l’ensemble
                 de ses dettes, paiements, relances et journaux associés depuis la page <strong>Débiteurs</strong>.
                 Pour toute question ou demande relative aux données personnelles :{' '}
-                <a href="mailto:contact@payreminder.cm" className="text-emerald-700 dark:text-emerald-400 underline">
-                  contact@payreminder.cm
+                <a href={`mailto:${SUPPORT_EMAIL}`} className="text-emerald-700 dark:text-emerald-400 underline">
+                  {SUPPORT_EMAIL}
                 </a>.
               </p>
             </section>
@@ -153,10 +154,10 @@ export function LegalPage({ docType }: LegalPageProps) {
           <article className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 sm:p-8 space-y-6 text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
             <div className="space-y-1 border-b border-slate-100 dark:border-slate-800 pb-4">
               <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
-                Conditions Générales d’Utilisation (CGU) — PayReminder
+                Conditions Générales d’Utilisation (CGU) — {BRAND_NAME}
               </h1>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Service SaaS de suivi des créances et relances automatisées (FCFA / Africa/Douala).
+                Service SaaS de suivi des créances et relances automatisées multi-pays en Afrique.
               </p>
             </div>
 
@@ -165,8 +166,8 @@ export function LegalPage({ docType }: LegalPageProps) {
                 1. Objet du service
               </h2>
               <p>
-                PayReminder met à disposition des commerçants, écoles et PME un espace sécurisé permettant
-                d’enregistrer des créances clients en FCFA (XAF), d’automatiser des rappels de paiement par SMS ou
+                {BRAND_NAME} met à disposition des commerçants, écoles et PME un espace sécurisé permettant
+                d’enregistrer des créances clients dans leur devise locale, d’automatiser des rappels de paiement par SMS ou
                 WhatsApp et de suivre les encaissements.
               </p>
             </section>
@@ -189,7 +190,7 @@ export function LegalPage({ docType }: LegalPageProps) {
               </h2>
               <p>
                 L’accès est proposé via un forfait Gratuit limité et des forfaits payants mensuels (Starter, Pro,
-                Business) payables en FCFA par Mobile Money. Les plafonds journaliers et mensuels sont appliqués côté
+                Business) payables dans la devise locale par Mobile Money. Les plafonds journaliers et mensuels sont appliqués côté
                 serveur pour garantir la qualité de délivrabilité et éviter tout abus.
               </p>
             </section>
@@ -205,8 +206,8 @@ export function LegalPage({ docType }: LegalPageProps) {
                   Politique de confidentialité
                 </Link>
                 . Contact support et données personnelles :{' '}
-                <a href="mailto:contact@payreminder.cm" className="text-emerald-700 dark:text-emerald-400 underline">
-                  contact@payreminder.cm
+                <a href={`mailto:${SUPPORT_EMAIL}`} className="text-emerald-700 dark:text-emerald-400 underline">
+                  {SUPPORT_EMAIL}
                 </a>.
               </p>
             </section>

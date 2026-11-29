@@ -1,22 +1,24 @@
 import React, { useMemo, useState } from 'react';
 import { ChevronDown, MessageSquare, Send, ShieldCheck } from 'lucide-react';
 import { LogStatusLabel } from '../components/StatusText';
+import { DEFAULT_TIMEZONE, getCountryConfig } from '../config/countries';
 import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
 import { formatDateTimeFr, TONE_LABELS } from '../utils/formatters';
 
 export function RemindersPage() {
   const { demoMode } = useAuth();
-  const { debtors, messageLogs, capabilities, simulateInboundWhatsapp } = useData();
+  const { tenant, debtors, messageLogs, capabilities, simulateInboundWhatsapp } = useData();
   const showSimulation = demoMode || capabilities.simulationRoutes;
+  const timezone = tenant?.timezone || DEFAULT_TIMEZONE;
   const [channelFilter, setChannelFilter] = useState<'all' | 'whatsapp' | 'sms' | 'inbound'>('all');
   const [simAccordionOpen, setSimAccordionOpen] = useState(false);
   const [simPhone, setSimPhone] = useState('');
-  const [simMessage, setSimMessage] = useState('Je paie vendredi par MTN MoMo');
+  const [simMessage, setSimMessage] = useState('Je paie vendredi par Mobile Money');
   const [simResult, setSimResult] = useState<string | null>(null);
   const [simRunning, setSimRunning] = useState(false);
 
-  const selectedPhone = simPhone || debtors[0]?.phone || '+237677142536';
+  const selectedPhone = simPhone || debtors[0]?.phone || getCountryConfig(tenant?.country).examplePhone;
 
   const filteredLogs = useMemo(() => {
     return messageLogs.filter((l) => {
@@ -64,7 +66,7 @@ export function RemindersPage() {
           <p className="text-xs text-slate-500 dark:text-slate-400">
             {capabilities.simulationMode
               ? 'Mode simulation : aucune clé WhatsApp/SMS configurée côté serveur, les envois sont journalisés localement (« simulé »).'
-              : 'Passerelle serveur connectée · Exécution automatique toutes les 15 minutes (Africa/Douala).'}
+              : `Passerelle serveur connectée · Exécution automatique toutes les 15 minutes (${timezone}).`}
           </p>
         </div>
         <div className="text-xs text-slate-500 dark:text-slate-400 font-sans tabular-nums whitespace-nowrap">
@@ -149,7 +151,7 @@ export function RemindersPage() {
                   <LogStatusLabel status={log.status} />
                 </div>
                 <p className="text-[11px] font-num text-slate-400">
-                  {formatDateTimeFr(log.createdAt)}
+                  {formatDateTimeFr(log.createdAt, timezone)}
                 </p>
               </div>
             </div>

@@ -21,10 +21,26 @@ import type {
   TenantInvite,
   TenantUser,
 } from '../types/payreminder';
+import {
+  DEFAULT_COUNTRY_CODE,
+  DEFAULT_CURRENCY_CODE,
+  DEFAULT_TIMEZONE,
+  getCountryConfig,
+} from '../config/countries';
 import { DEFAULT_REMINDER_RULES, DEFAULT_TEMPLATES } from '../utils/defaults';
-import { buildEcoleDemoDataset, buildPagnesDemoDataset } from '../utils/demoData';
-import { computeDebtStatus, getCurrentDoualaMonth, getTodayDoualaDate } from '../utils/formatters';
-import { PLANS } from '../utils/plans';
+import {
+  buildDakarDemoDataset,
+  buildEcoleDemoDataset,
+  buildPagnesDemoDataset,
+  type DemoDatasetKey,
+} from '../utils/demoData';
+import {
+  computeDebtStatus,
+  formatMoney,
+  getCurrentMonthInTimezone,
+  getTodayInTimezone,
+} from '../utils/formatters';
+import { getPlanPrice, PLANS } from '../utils/plans';
 import { useAuth } from './AuthContext';
 
 export type { ServerCapabilities };
@@ -49,7 +65,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   const [rawPhoneVerified, setRawPhoneVerified] = useState(false);
   const [phoneVerifiedNumber, setPhoneVerifiedNumber] = useState<string | null>(null);
   const [dailyUsage, setDailyUsage] = useState<{ date: string; count: number }>({
-    date: getTodayDoualaDate(),
+    date: getTodayInTimezone(DEFAULT_TIMEZONE),
     count: 0,
   });
   const [loadingData, setLoadingData] = useState(false);
@@ -61,6 +77,8 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     emailConfigured: false,
     simulationMode: true,
     simulationRoutes: false,
+    defaultCountry: DEFAULT_COUNTRY_CODE,
+    enabledCountries: [DEFAULT_COUNTRY_CODE],
   });
 
   useEffect(() => {
@@ -74,33 +92,49 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       });
   }, []);
 
-  const initLocalDemoState = useCallback((datasetKey: 'pagnes' | 'ecole') => {
+  const initLocalDemoState = useCallback((datasetKey: DemoDatasetKey) => {
     const uid = 'demo_owner_uid';
     const tenantId = `demo_${datasetKey}`;
-    const ds = datasetKey === 'ecole' ? buildEcoleDemoDataset(uid) : buildPagnesDemoDataset(uid);
+    const ds =
+      datasetKey === 'ecole'
+        ? buildEcoleDemoDataset(uid)
+        : datasetKey === 'dakar'
+          ? buildDakarDemoDataset(uid)
+          : buildPagnesDemoDataset(uid);
     const nowIso = new Date().toISOString();
     const planDef = PLANS.pro;
     const expiresAtDemo = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+    const demoEmail = `contact@demo-${ds.country.toLowerCase()}.demo`;
+    const ownerName =
+      datasetKey === 'ecole'
+        ? 'M. Économe Nguema'
+        : datasetKey === 'dakar'
+          ? 'Fatou Ndiaye'
+          : 'Mama Clarisse';
+    const proAmount = getPlanPrice('pro', ds.currency) ?? planDef.priceFcfa;
+    const billingMethod = ds.country === 'SN' ? 'wave' : 'mtn_momo';
 
     setTenant({
       id: tenantId,
       name: ds.businessName,
       sector: ds.sector,
-      phone: '+237677001122',
-      email: 'contact@demo-cameroun.cm',
+      phone: ds.phone,
+      email: demoEmail,
+      country: ds.country,
+      currency: ds.currency,
       plan: 'pro',
       maxDebtors: planDef.maxDebtors,
       maxRemindersPerMonth: planDef.maxRemindersPerMonth,
       maxRemindersPerDay: planDef.maxRemindersPerDay,
       remindersUsedThisMonth: ds.logs.filter((l) => l.direction === 'outbound').length,
-      quotaResetMonth: getCurrentDoualaMonth(),
+      quotaResetMonth: getCurrentMonthInTimezone(ds.timezone),
       subscriptionDate: nowIso,
       planExpiresAt: expiresAtDemo,
       planStatus: 'active',
       lastPaymentAt: nowIso,
       quietHoursStart: 20,
       quietHoursEnd: 7,
-      timezone: 'Africa/Douala',
+      timezone: ds.timezone,
       autoEscalate: true,
       fallbackToSms: true,
       ownerId: uid,
@@ -114,8 +148,8 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         tenantId,
         uid,
         role: 'owner',
-        name: datasetKey === 'ecole' ? 'M. Économe Nguema' : 'Mama Clarisse',
-        email: 'contact@demo-cameroun.cm',
+        name: ownerName,
+        email: demoEmail,
         status: 'active',
         createdAt: nowIso,
         updatedAt: nowIso,
@@ -147,11 +181,12 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         id: 'abo_demo_01',
         tenantId,
         planId: 'pro',
-        amountFcfa: PLANS.pro.priceFcfa,
+        amountFcfa: proAmount,
+        currency: ds.currency,
         status: 'paid',
         paymentRef: 'abo_demo_01',
         receiptNumber: 'ABO-2026-DEMO01',
-        method: 'mtn_momo',
+        method: billingMethod,
         paidAt: nowIso,
         createdBy: uid,
         createdAt: nowIso,
@@ -165,13 +200,13 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         action: 'subscription_payment',
         actorUid: uid,
         targetId: 'abo_demo_01',
-        summary: 'Abonnement Pro activé (15 000 FCFA, reçu ABO-2026-DEMO01)',
+        summary: `Abonnement Pro activé (${formatMoney(proAmount, ds.currency, 'fr-FR')}, reçu ABO-2026-DEMO01)`,
         createdAt: nowIso,
       },
     ]);
     setRawPhoneVerified(false);
     setPhoneVerifiedNumber(null);
-    setDailyUsage({ date: getTodayDoualaDate(), count: 0 });
+    setDailyUsage({ date: getTodayInTimezone(ds.timezone), count: 0 });
     setLoadingData(false);
   }, []);
 
@@ -194,7 +229,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       setAuditLogs([]);
       setRawPhoneVerified(false);
       setPhoneVerifiedNumber(null);
-      setDailyUsage({ date: getTodayDoualaDate(), count: 0 });
+      setDailyUsage({ date: getTodayInTimezone(DEFAULT_TIMEZONE), count: 0 });
       return;
     }
 
@@ -213,17 +248,19 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
               phoneVerifiedNumber?: string;
               dailyUsage?: { date?: string; count?: number };
             };
-            const today = getTodayDoualaDate();
+            const activeTz = sec.dailyUsage?.date || getTodayInTimezone(DEFAULT_TIMEZONE);
+            const today = getTodayInTimezone(DEFAULT_TIMEZONE);
             setRawPhoneVerified(Boolean(sec.phoneVerified));
             setPhoneVerifiedNumber(sec.phoneVerifiedNumber || null);
             setDailyUsage({
-              date: today,
-              count: sec.dailyUsage?.date === today ? Number(sec.dailyUsage.count || 0) : 0,
+              date: sec.dailyUsage?.date || today,
+              count: sec.dailyUsage?.date ? Number(sec.dailyUsage.count || 0) : 0,
             });
+            void activeTz;
           } else {
             setRawPhoneVerified(false);
             setPhoneVerifiedNumber(null);
-            setDailyUsage({ date: getTodayDoualaDate(), count: 0 });
+            setDailyUsage({ date: getTodayInTimezone(DEFAULT_TIMEZONE), count: 0 });
           }
         },
         () => {
@@ -238,12 +275,15 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         (snap) => {
           if (snap.exists()) {
             const d = snap.data();
+            const countryCfg = getCountryConfig(d.country);
             setTenant({
               id: snap.id,
               name: d.name,
               sector: d.sector,
               phone: d.phone,
               email: d.email,
+              country: d.country || countryCfg.code,
+              currency: d.currency || countryCfg.currency,
               plan: d.plan,
               maxDebtors: d.maxDebtors,
               maxRemindersPerMonth: d.maxRemindersPerMonth,
@@ -256,7 +296,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
               lastPaymentAt: d.lastPaymentAt,
               quietHoursStart: d.quietHoursStart,
               quietHoursEnd: d.quietHoursEnd,
-              timezone: d.timezone,
+              timezone: d.timezone || countryCfg.timezone,
               autoEscalate: d.autoEscalate,
               fallbackToSms: d.fallbackToSms,
               ownerId: d.ownerId,
@@ -334,6 +374,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
                   tenantId: d.tenantId,
                   planId: d.planId,
                   amountFcfa: Number(d.amountFcfa),
+                  currency: d.currency,
                   status: d.status,
                   paymentRef: d.paymentRef || docItem.id,
                   paymentUrl: d.paymentUrl,
@@ -582,14 +623,21 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     };
   }, [demoMode, demoDatasetKey, initLocalDemoState, profile?.tenantId, profile?.role, user]);
 
-  const debts = useMemo(
-    () =>
-      rawDebts.map((d) => ({
-        ...d,
-        status: computeDebtStatus(d),
-      })),
-    [rawDebts]
-  );
+  const effectiveDailyUsage = useMemo(() => {
+    const today = getTodayInTimezone(tenant?.timezone || DEFAULT_TIMEZONE);
+    return {
+      date: today,
+      count: dailyUsage.date === today ? dailyUsage.count : 0,
+    };
+  }, [dailyUsage, tenant?.timezone]);
+
+  const debts = useMemo(() => {
+    const today = getTodayInTimezone(tenant?.timezone || DEFAULT_TIMEZONE);
+    return rawDebts.map((d) => ({
+      ...d,
+      status: computeDebtStatus(d, today),
+    }));
+  }, [rawDebts, tenant?.timezone]);
 
   const actorUid = user?.uid || 'demo_owner_uid';
 
@@ -669,7 +717,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         auditLogs,
         capabilities,
         phoneVerified,
-        dailyUsage,
+        dailyUsage: effectiveDailyUsage,
         loadingData,
         ...debtorActions,
         ...debtAndPaymentActions,

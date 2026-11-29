@@ -1,12 +1,15 @@
+import type { CurrencyCode } from '../../src/config/countries';
+
 /**
- * Interface abstraite PaymentProvider pour MTN MoMo / Orange Money / agrégateurs locaux
- * (CinetPay, NotchPay, Monetbil, Campay) + implémentation de démonstration.
+ * Interface abstraite PaymentProvider pour Mobile Money / agrégateurs africains
+ * (CinetPay, NotchPay, Wave, Paystack, M-Pesa, etc.) + implémentation de démonstration.
  */
 export interface PaymentLinkRequest {
   tenantId: string;
   debtId?: string;
   paymentRef?: string;
   amountFcfa: number;
+  currency?: CurrencyCode;
   customerPhone: string;
   customerName: string;
   description: string;
@@ -56,7 +59,7 @@ export class HttpMobileMoneyProvider implements PaymentProvider {
       },
       body: JSON.stringify({
         amount: req.amountFcfa,
-        currency: 'XAF',
+        currency: req.currency || 'XAF',
         reference: ref,
         description: req.description,
         customer: {

@@ -1,4 +1,5 @@
-import { isValidInternationalPhone, normalizeCameroonPhone } from './formatters';
+import { DEFAULT_COUNTRY_CODE, getCountryConfig, type CountryCode } from '../config/countries';
+import { isValidInternationalPhone, normalizePhone } from './formatters';
 
 /**
  * Constantes de validation synchronisées mot pour mot avec firebase-blueprint.json et firestore.rules.
@@ -17,18 +18,22 @@ export const SCHEMA_LIMITS = {
   DATE_PATTERN: /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/,
 } as const;
 
-export function validateDebtorInput(input: {
-  name: string;
-  phone: string;
-  note: string;
-}): { ok: true; normalizedPhone: string } | { ok: false; error: string } {
+export function validateDebtorInput(
+  input: {
+    name: string;
+    phone: string;
+    note: string;
+  },
+  country: CountryCode = DEFAULT_COUNTRY_CODE
+): { ok: true; normalizedPhone: string } | { ok: false; error: string } {
   const name = input.name.trim();
   if (!name || name.length > SCHEMA_LIMITS.NAME_MAX) {
     return { ok: false, error: `Le nom doit contenir entre 1 et ${SCHEMA_LIMITS.NAME_MAX} caractères.` };
   }
-  const normalizedPhone = normalizeCameroonPhone(input.phone.trim());
+  const normalizedPhone = normalizePhone(input.phone.trim(), country);
   if (!isValidInternationalPhone(normalizedPhone) || normalizedPhone.length > SCHEMA_LIMITS.PHONE_MAX) {
-    return { ok: false, error: 'Numéro invalide. Utilisez le format international (ex: +237677123456).' };
+    const example = getCountryConfig(country).examplePhone;
+    return { ok: false, error: `Numéro invalide. Utilisez le format international (ex: ${example}).` };
   }
   if (input.note.trim().length > SCHEMA_LIMITS.NOTE_MAX) {
     return { ok: false, error: `La note ne doit pas dépasser ${SCHEMA_LIMITS.NOTE_MAX} caractères.` };
@@ -46,7 +51,7 @@ export function validateDebtInput(input: {
     return { ok: false, error: 'Veuillez sélectionner un client débiteur.' };
   }
   if (!Number.isInteger(input.initialAmount) || input.initialAmount <= 0 || input.initialAmount > SCHEMA_LIMITS.AMOUNT_MAX) {
-    return { ok: false, error: 'Le montant doit être un entier positif en FCFA.' };
+    return { ok: false, error: 'Le montant doit être un entier positif.' };
   }
   if (!SCHEMA_LIMITS.DATE_PATTERN.test(input.dueDate)) {
     return { ok: false, error: 'Date d’échéance invalide.' };

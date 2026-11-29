@@ -21,10 +21,13 @@ import {
   writeBatch,
   type Timestamp,
 } from 'firebase/firestore';
+import { readStorageWithFallback, removeStorageWithFallback, writeStorageKey } from '../config/brand';
+import { DEFAULT_COUNTRY_CODE, getCountryConfig, type CountryCode } from '../config/countries';
 import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
 import type { TenantInvite, UserProfile } from '../types/payreminder';
 import { DEFAULT_REMINDER_RULES, DEFAULT_TEMPLATES } from '../utils/defaults';
-import { getCurrentDoualaMonth, normalizeCameroonPhone } from '../utils/formatters';
+import type { DemoDatasetKey } from '../utils/demoData';
+import { getCurrentMonthInTimezone, normalizePhone } from '../utils/formatters';
 
 interface AuthContextValue {
   user: User | null;
@@ -32,7 +35,7 @@ interface AuthContextValue {
   pendingInvites: TenantInvite[];
   authReady: boolean;
   demoMode: boolean;
-  demoDatasetKey: 'pagnes' | 'ecole';
+  demoDatasetKey: DemoDatasetKey;
   needsVerification: boolean;
   needsCompanySetup: boolean;
   errorMessage: string | null;
@@ -45,6 +48,7 @@ interface AuthContextValue {
     companyName?: string;
     sector?: string;
     phone?: string;
+    country?: CountryCode;
   }) => Promise<void>;
   loginWithGoogle: () => Promise<void>;
   resendVerificationEmail: () => Promise<void>;
@@ -54,9 +58,10 @@ interface AuthContextValue {
     companyName: string;
     sector: string;
     phone: string;
+    country?: CountryCode;
   }) => Promise<void>;
   acceptInvite: (invite: TenantInvite) => Promise<void>;
-  enterDemoMode: (dataset?: 'pagnes' | 'ecole') => void;
+  enterDemoMode: (dataset?: DemoDatasetKey) => void;
   logout: () => Promise<void>;
 }
 
@@ -97,7 +102,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [pendingInvites, setPendingInvites] = useState<TenantInvite[]>([]);
   const [authReady, setAuthReady] = useState(false);
   const [demoMode, setDemoMode] = useState(false);
-  const [demoDatasetKey, setDemoDatasetKey] = useState<'pagnes' | 'ecole'>('pagnes');
+  const [demoDatasetKey, setDemoDatasetKey] = useState<DemoDatasetKey>('pagnes');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const loadUserWorkspace = useCallback(async (firebaseUser: User) => {
@@ -177,14 +182,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const clearError = () => setErrorMessage(null);
 
   const createCompanyForCurrentUser = useCallback(
-    async (params: { userName: string; companyName: string; sector: string; phone: string }) => {
+    async (params: {
+      userName: string;
+      companyName: string;
+      sector: string;
+      phone: string;
+      country?: CountryCode;
+    }) => {
       const current = auth.currentUser;
       if (!current) throw new Error('Utilisateur non connecté.');
       if (!current.emailVerified) throw new Error('Veuillez vérifier votre adresse email avant de créer votre entreprise.');
 
-      const normalizedPhone = normalizeCameroonPhone(params.phone.trim());
+      const countryCfg = getCountryConfig(params.country || DEFAULT_COUNTRY_CODE);
+      const normalizedPhone = normalizePhone(params.phone.trim(), countryCfg.code);
       const tenantId = `ten_${current.uid.slice(0, 10)}_${Date.now().toString(36)}`;
-      const nowMonth = getCurrentDoualaMonth();
+      const nowMonth = getCurrentMonthInTimezone(countryCfg.timezone);
       const nowIso = new Date().toISOString();
       const batch = writeBatch(db);
 
@@ -194,6 +206,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         sector: params.sector.trim().slice(0, 80) || 'Commerce',
         phone: normalizedPhone,
         email: (current.email || '').toLowerCase(),
+        country: countryCfg.code,
+        currency: countryCfg.currency,
         plan: 'free',
         maxDebtors: 5,
         maxRemindersPerMonth: 30,
@@ -202,7 +216,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         subscriptionDate: nowIso,
         quietHoursStart: 20,
         quietHoursEnd: 7,
-        timezone: 'Africa/Douala',
+        timezone: countryCfg.timezone,
         autoEscalate: true,
         fallbackToSms: true,
         ownerId: current.uid,
@@ -282,6 +296,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     companyName?: string;
     sector?: string;
     phone?: string;
+    country?: CountryCode;
   }) => {
     setErrorMessage(null);
     try {
@@ -290,13 +305,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       await sendEmailVerification(cred.user);
       if (params.companyName && params.phone) {
         try {
-          sessionStorage.setItem(
-            'payreminder_pending_company',
+          writeStorageKey(
+            sessionStorage,
+            'pending_company',
             JSON.stringify({
               userName: params.userName,
               companyName: params.companyName,
               sector: params.sector || 'Commerce',
               phone: params.phone,
+              country: params.country || DEFAULT_COUNTRY_CODE,
             })
           );
         } catch {
@@ -342,7 +359,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (refreshed.emailVerified) {
       let pendingRaw: string | null = null;
       try {
-        pendingRaw = sessionStorage.getItem('payreminder_pending_company');
+        pendingRaw = readStorageWithFallback(sessionStorage, 'pending_company');
       } catch {
         pendingRaw = null;
       }
@@ -353,8 +370,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             companyName: string;
             sector: string;
             phone: string;
+            country?: CountryCode;
           };
-          sessionStorage.removeItem('payreminder_pending_company');
+          removeStorageWithFallback(sessionStorage, 'pending_company');
           await createCompanyForCurrentUser(parsed);
           return;
         } catch {
@@ -404,7 +422,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const enterDemoMode = (dataset: 'pagnes' | 'ecole' = 'pagnes') => {
+  const enterDemoMode = (dataset: DemoDatasetKey = 'pagnes') => {
     setDemoDatasetKey(dataset);
     setDemoMode(true);
     setErrorMessage(null);

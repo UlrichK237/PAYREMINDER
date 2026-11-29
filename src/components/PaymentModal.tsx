@@ -1,9 +1,14 @@
 import React, { useState } from 'react';
 import { CheckCircle2, Download, Link2, Smartphone, X } from 'lucide-react';
+import {
+  DEFAULT_CURRENCY_CODE,
+  getCountryConfig,
+  getPaymentMethodsForCountry,
+} from '../config/countries';
 import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
 import type { Debt, Payment, PaymentMethod } from '../types/payreminder';
-import { formatFcfa, PAYMENT_METHOD_LABELS } from '../utils/formatters';
+import { formatMoney, PAYMENT_METHOD_LABELS } from '../utils/formatters';
 import { downloadPaymentReceiptPdf } from '../utils/pdfGenerator';
 
 interface PaymentModalProps {
@@ -15,8 +20,12 @@ export function PaymentModal({ debt, onClose }: PaymentModalProps) {
   const { demoMode } = useAuth();
   const { tenant, capabilities, recordPayment, generatePaymentLink, simulatePaymentWebhook } = useData();
   const showSimulation = demoMode || capabilities.simulationRoutes;
+  const currency = tenant?.currency || DEFAULT_CURRENCY_CODE;
+  const availableMethods = getPaymentMethodsForCountry(tenant?.country);
+  const countryCfg = getCountryConfig(tenant?.country);
+  const defaultMobileMethod = countryCfg.paymentMethods[0] || 'mtn_momo';
   const [amount, setAmount] = useState('');
-  const [method, setMethod] = useState<PaymentMethod>('mtn_momo');
+  const [method, setMethod] = useState<PaymentMethod>(defaultMobileMethod);
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -24,6 +33,8 @@ export function PaymentModal({ debt, onClose }: PaymentModalProps) {
   const [generatedLink, setGeneratedLink] = useState<string | null>(null);
 
   if (!debt) return null;
+
+  const selectedMethod = availableMethods.includes(method) ? method : defaultMobileMethod;
 
   const effectiveAmountStr = amount === '' ? String(debt.remainingAmount) : amount;
 
@@ -40,7 +51,7 @@ export function PaymentModal({ debt, onClose }: PaymentModalProps) {
       const payment = await recordPayment({
         debtId: debt.id,
         amount: parsed,
-        method,
+        method: selectedMethod,
         note,
       });
       setSavedPayment(payment);
@@ -65,10 +76,14 @@ export function PaymentModal({ debt, onClose }: PaymentModalProps) {
     setError(null);
     setSaving(true);
     try {
+      const simulatedMethod: PaymentMethod =
+        selectedMethod !== 'especes' && selectedMethod !== 'autre' && selectedMethod !== 'virement'
+          ? selectedMethod
+          : defaultMobileMethod;
       await simulatePaymentWebhook({
         debtId: debt.id,
         amount: debt.remainingAmount,
-        method: method === 'orange_money' ? 'orange_money' : 'mtn_momo',
+        method: simulatedMethod,
       });
       onClose();
     } catch (err) {
@@ -96,7 +111,10 @@ export function PaymentModal({ debt, onClose }: PaymentModalProps) {
               Encaisser un paiement
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              {debt.debtorName} · Solde dû : <span className="font-sans font-semibold tabular-nums">{formatFcfa(debt.remainingAmount)}</span>
+              {debt.debtorName} · Solde dû :{' '}
+              <span className="font-sans font-semibold tabular-nums">
+                {formatMoney(debt.remainingAmount, currency)}
+              </span>
             </p>
           </div>
           <button
@@ -116,7 +134,7 @@ export function PaymentModal({ debt, onClose }: PaymentModalProps) {
             </div>
             <div>
               <p className="text-base font-semibold text-slate-900 dark:text-white">
-                Paiement de {formatFcfa(savedPayment.amount)} enregistré
+                Paiement de {formatMoney(savedPayment.amount, currency)} enregistré
               </p>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
                 Reçu N° {savedPayment.receiptNumber} · {PAYMENT_METHOD_LABELS[savedPayment.method]}
@@ -153,14 +171,14 @@ export function PaymentModal({ debt, onClose }: PaymentModalProps) {
               <div>
                 <div className="flex items-center justify-between mb-1.5">
                   <label className="text-sm font-medium text-slate-700 dark:text-slate-300">
-                    Montant reçu (FCFA)
+                    Montant reçu ({currency})
                   </label>
                   <button
                     type="button"
                     onClick={() => setAmount(String(Math.round(debt.remainingAmount / 2)))}
                     className="text-xs text-emerald-700 dark:text-emerald-400 font-medium hover:underline"
                   >
-                    Moitié ({formatFcfa(Math.round(debt.remainingAmount / 2))})
+                    Moitié ({formatMoney(Math.round(debt.remainingAmount / 2), currency)})
                   </button>
                 </div>
                 <input
@@ -179,13 +197,13 @@ export function PaymentModal({ debt, onClose }: PaymentModalProps) {
                   Mode de règlement
                 </label>
                 <div className="grid grid-cols-2 gap-2">
-                  {(['mtn_momo', 'orange_money', 'especes', 'autre'] as PaymentMethod[]).map((m) => (
+                  {availableMethods.map((m) => (
                     <button
                       key={m}
                       type="button"
                       onClick={() => setMethod(m)}
                       className={`min-h-[42px] px-3 rounded-xl border text-xs font-medium transition-colors ${
-                        method === m
+                        selectedMethod === m
                           ? 'border-emerald-700 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300'
                           : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
                       }`}
@@ -236,7 +254,7 @@ export function PaymentModal({ debt, onClose }: PaymentModalProps) {
                   className="min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 flex items-center justify-center gap-1.5 hover:bg-slate-50 dark:hover:bg-slate-800"
                 >
                   <Link2 className="w-3.5 h-3.5" />
-                  Générer un lien MoMo
+                  Générer un lien de paiement
                 </button>
                 {showSimulation && (
                   <button

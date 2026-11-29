@@ -1,5 +1,6 @@
 import type React from 'react';
 import { deleteDoc, doc, serverTimestamp, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
+import { DEFAULT_COUNTRY_CODE } from '../config/countries';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import type {
   AuditLogEntry,
@@ -53,7 +54,7 @@ export function useDebtorActions(deps: UseDebtorActionsDeps) {
       );
     }
 
-    const check = validateDebtorInput(input);
+    const check = validateDebtorInput(input, tenant.country || DEFAULT_COUNTRY_CODE);
     if (!check.ok) throw new Error(check.error);
 
     const id = makeId('deb');
@@ -193,7 +194,7 @@ export function useDebtorActions(deps: UseDebtorActionsDeps) {
     const batch = demoMode ? null : writeBatch(db);
 
     for (const r of rows) {
-      const check = validateDebtorInput(r);
+      const check = validateDebtorInput(r, tenant.country || DEFAULT_COUNTRY_CODE);
       if (!check.ok) continue;
       const id = makeId('deb');
       const item: Debtor = {

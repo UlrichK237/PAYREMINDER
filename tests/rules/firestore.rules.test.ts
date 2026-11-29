@@ -595,6 +595,76 @@ describe('Firestore Security Rules (Émulateur)', () => {
         })
       );
     });
+
+    it('7. Multi-pays et moyens de paiement : country/currency valides à la création, rejet des valeurs invalides et support de wave/mpesa', async () => {
+      const uid = 'creator_sn';
+      const email = 'creator@dakar.sn';
+      const tenantId = 'tenant_sn_1';
+      const db = testEnv.authenticatedContext(uid, { email, email_verified: true }).firestore();
+
+      // Création valide avec Sénégal / XOF
+      const okBatch = db.batch();
+      okBatch.set(
+        db.doc(`tenants/${tenantId}`),
+        validTenantPayload(uid, {
+          email,
+          phone: '+221771234567',
+          country: 'SN',
+          currency: 'XOF',
+          timezone: 'Africa/Dakar',
+        })
+      );
+      okBatch.set(db.doc(`tenants/${tenantId}/users/${uid}`), validOwnerUserPayload(tenantId, uid, email));
+      await assertSucceeds(okBatch.commit());
+
+      // Pays / devise invalides refusés
+      const badDb = testEnv.authenticatedContext('bad_uid', { email: 'bad@test.com', email_verified: true }).firestore();
+      const badBatch = badDb.batch();
+      badBatch.set(
+        badDb.doc('tenants/tenant_bad_country'),
+        validTenantPayload('bad_uid', { country: 'FR', currency: 'EUR' })
+      );
+      badBatch.set(
+        badDb.doc('tenants/tenant_bad_country/users/bad_uid'),
+        validOwnerUserPayload('tenant_bad_country', 'bad_uid', 'bad@test.com')
+      );
+      await assertFails(badBatch.commit());
+
+      // Paiement Wave autorisé
+      const staffDb = testEnv.authenticatedContext('staff_A', { email: 'staffA@etoile.cm', email_verified: true }).firestore();
+      await assertSucceeds(
+        staffDb.doc('tenants/tenant_A/payments/pay_wave').set({
+          tenantId: 'tenant_A',
+          debtId: 'debt_1',
+          debtorId: 'deb_1',
+          debtorName: 'Client Seed',
+          amount: 5000,
+          paidAt: '2026-11-25T11:00:00.000Z',
+          method: 'wave',
+          note: 'Règlement Wave',
+          receiptNumber: 'REC-WAVE-01',
+          createdBy: 'staff_A',
+          createdAt: serverTs(),
+        })
+      );
+
+      // Méthode de paiement inconnue refusée
+      await assertFails(
+        staffDb.doc('tenants/tenant_A/payments/pay_unknown').set({
+          tenantId: 'tenant_A',
+          debtId: 'debt_1',
+          debtorId: 'deb_1',
+          debtorName: 'Client Seed',
+          amount: 5000,
+          paidAt: '2026-11-25T11:00:00.000Z',
+          method: 'crypto_scam',
+          note: 'Test',
+          receiptNumber: 'REC-BAD-01',
+          createdBy: 'staff_A',
+          createdAt: serverTs(),
+        })
+      );
+    });
   });
 });
 

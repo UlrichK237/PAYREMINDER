@@ -1,9 +1,17 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { CheckCircle2, MailCheck, Moon, RefreshCw, ShieldCheck, Store, Sun, GraduationCap } from 'lucide-react';
+import { CheckCircle2, MailCheck, Moon, RefreshCw, ShieldCheck, Store, Sun, GraduationCap, ShoppingBag } from 'lucide-react';
+import { BRAND_NAME } from '../config/brand';
+import BrandLogo from '../components/BrandLogo';
+import {
+  DEFAULT_COUNTRY_CODE,
+  getCatalogEnabledCountries,
+  getCountryConfig,
+  type CountryCode,
+} from '../config/countries';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
-import { normalizeCameroonPhone, isValidInternationalPhone } from '../utils/formatters';
+import { isValidInternationalPhone, isValidPhoneForCountry, normalizePhone } from '../utils/formatters';
 
 export function AuthPage() {
   const {
@@ -25,17 +33,30 @@ export function AuthPage() {
   } = useAuth();
 
   const { theme, toggleTheme } = useTheme();
+  const enabledCountries = getCatalogEnabledCountries();
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [userName, setUserName] = useState('');
   const [companyName, setCompanyName] = useState('');
   const [sector, setSector] = useState('Commerce & Boutique');
-  const [phone, setPhone] = useState('+2376');
+  const [country, setCountry] = useState<CountryCode>(DEFAULT_COUNTRY_CODE);
+  const [phone, setPhone] = useState(getCountryConfig(DEFAULT_COUNTRY_CODE).prefix);
   const [consentAccepted, setConsentAccepted] = useState(true);
   const [localError, setLocalError] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  const selectedCountryCfg = getCountryConfig(country);
+
+  const handleCountryChange = (nextCountry: CountryCode) => {
+    const prevPrefix = getCountryConfig(country).prefix;
+    const nextCfg = getCountryConfig(nextCountry);
+    setCountry(nextCountry);
+    if (!phone.trim() || phone.trim() === prevPrefix) {
+      setPhone(nextCfg.prefix);
+    }
+  };
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -55,9 +76,11 @@ export function AuthPage() {
     e.preventDefault();
     setLocalError(null);
     clearError();
-    const normalized = normalizeCameroonPhone(phone);
-    if (!isValidInternationalPhone(normalized)) {
-      setLocalError('Téléphone invalide. Exemple camerounais : +237677123456.');
+    const normalized = normalizePhone(phone, country);
+    if (!isValidInternationalPhone(normalized) || !isValidPhoneForCountry(normalized, country)) {
+      setLocalError(
+        `Téléphone invalide pour ${selectedCountryCfg.nameFr}. Exemple : ${selectedCountryCfg.examplePhone}.`
+      );
       return;
     }
     if (!consentAccepted) {
@@ -73,6 +96,7 @@ export function AuthPage() {
         companyName,
         sector,
         phone: normalized,
+        country,
       });
     } catch {
       // Handled by AuthContext
@@ -84,13 +108,15 @@ export function AuthPage() {
   const handleCreateCompany = async (e: React.FormEvent) => {
     e.preventDefault();
     setLocalError(null);
-    const normalized = normalizeCameroonPhone(phone);
+    const normalized = normalizePhone(phone, country);
     if (!companyName.trim()) {
       setLocalError('Indiquez le nom de votre entreprise ou commerce.');
       return;
     }
-    if (!isValidInternationalPhone(normalized)) {
-      setLocalError('Numéro invalide. Exemple : +237677123456.');
+    if (!isValidInternationalPhone(normalized) || !isValidPhoneForCountry(normalized, country)) {
+      setLocalError(
+        `Numéro invalide pour ${selectedCountryCfg.nameFr}. Exemple : ${selectedCountryCfg.examplePhone}.`
+      );
       return;
     }
     setSubmitting(true);
@@ -100,6 +126,7 @@ export function AuthPage() {
         companyName: companyName.trim(),
         sector,
         phone: normalized,
+        country,
       });
     } catch (err) {
       setLocalError(err instanceof Error ? err.message : 'Erreur lors de la création.');
@@ -224,6 +251,22 @@ export function AuthPage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                  Pays
+                </label>
+                <select
+                  value={country}
+                  onChange={(e) => handleCountryChange(e.target.value as CountryCode)}
+                  className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
+                >
+                  {enabledCountries.map((c) => (
+                    <option key={c.code} value={c.code}>
+                      {c.nameFr} ({c.prefix} · {c.currency})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
                   Secteur d’activité
                 </label>
                 <select
@@ -238,19 +281,20 @@ export function AuthPage() {
                   <option value="Santé / Pharmacie">Santé / Pharmacie</option>
                 </select>
               </div>
-              <div>
-                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
-                  Téléphone (+237...)
-                </label>
-                <input
-                  type="tel"
-                  required
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  placeholder="+237677123456"
-                  className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm font-num"
-                />
-              </div>
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                Téléphone ({selectedCountryCfg.prefix}...)
+              </label>
+              <input
+                type="tel"
+                required
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder={selectedCountryCfg.examplePhone}
+                className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm font-num"
+              />
             </div>
 
             {localError && <p className="text-xs text-red-600 dark:text-red-400">{localError}</p>}
@@ -268,7 +312,7 @@ export function AuthPage() {
                 disabled={submitting}
                 className="flex-1 min-h-[46px] px-5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold disabled:opacity-60"
               >
-                {submitting ? 'Création...' : 'Créer mon espace PayReminder'}
+                {submitting ? 'Création...' : `Créer mon espace ${BRAND_NAME}`}
               </button>
             </div>
           </form>
@@ -277,12 +321,12 @@ export function AuthPage() {
     );
   }
 
-  // Écran 3 : Connexion / Inscription + Accès rapide Démo Cameroun
+  // Écran 3 : Connexion / Inscription + Accès rapide Démo multi-pays
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col">
       <header className="px-6 py-4 flex items-center justify-between max-w-6xl w-full mx-auto">
         <span className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">
-          PayReminder
+          {BRAND_NAME}
         </span>
         <button
           type="button"
@@ -299,13 +343,13 @@ export function AuthPage() {
         <div className="order-2 lg:order-1 lg:col-span-6 flex flex-col gap-6">
           <div className="order-2 lg:order-1 space-y-3">
             <p className="text-xs font-semibold tracking-wide text-emerald-700 dark:text-emerald-400">
-              Conçu pour les commerçants et écoles au Cameroun · FCFA (XAF)
+              Conçu pour les commerçants et les écoles d’Afrique
             </p>
             <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-900 dark:text-white text-balance">
               Récupérez vos créances clients sans gêne ni oublis.
             </h1>
             <p className="text-base text-slate-600 dark:text-slate-400 leading-relaxed max-w-xl">
-              Enregistrez vos crédits en 10 secondes, programmez des rappels polis sur WhatsApp et SMS, et suivez chaque franc encaissé par espèces, MTN MoMo ou Orange Money.
+              Enregistrez vos crédits en 10 secondes, programmez des rappels polis sur WhatsApp et SMS, et suivez chaque encaissement par espèces ou Mobile Money local (MTN MoMo, Orange Money, Wave...).
             </p>
           </div>
 
@@ -327,7 +371,7 @@ export function AuthPage() {
                     Démo Vendeuse de pagnes
                   </p>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    12 clientes · Paiements partiels · WhatsApp & MoMo
+                    Douala (XAF) · 12 clientes · WhatsApp & MoMo
                   </p>
                 </div>
               </button>
@@ -345,7 +389,25 @@ export function AuthPage() {
                     Démo École & Scolarité
                   </p>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    30 élèves en retard · Tranches · Rapports PDF
+                    30 élèves · Tranches · Rapports PDF
+                  </p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => enterDemoMode('dakar')}
+                className="sm:col-span-2 flex items-start gap-3 p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-emerald-600 dark:hover:border-emerald-500 text-left transition-colors"
+              >
+                <div className="w-10 h-10 rounded-xl bg-amber-50 dark:bg-amber-950/70 text-amber-700 dark:text-amber-400 flex items-center justify-center shrink-0">
+                  <ShoppingBag className="w-5 h-5" />
+                </div>
+                <div>
+                  <p className="text-sm font-semibold text-slate-900 dark:text-white">
+                    Démo Boutique à Dakar
+                  </p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Sénégal (XOF) · Wave & Orange Money · Fuseau Africa/Dakar
                   </p>
                 </div>
               </button>
@@ -355,7 +417,7 @@ export function AuthPage() {
           <div className="order-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-slate-500 dark:text-slate-400">
             <span className="inline-flex items-center gap-1.5">
               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-              Fuseau Africa/Douala
+              Heures locales selon le pays
             </span>
             <span className="inline-flex items-center gap-1.5">
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
@@ -411,7 +473,7 @@ export function AuthPage() {
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="boutique@exemple.cm"
+                    placeholder="boutique@exemple.com"
                     className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
                   />
                 </div>
@@ -477,32 +539,49 @@ export function AuthPage() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div>
                     <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                      Téléphone (+237...)
+                      Pays
+                    </label>
+                    <select
+                      value={country}
+                      onChange={(e) => handleCountryChange(e.target.value as CountryCode)}
+                      className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
+                    >
+                      {enabledCountries.map((c) => (
+                        <option key={c.code} value={c.code}>
+                          {c.nameFr} ({c.prefix} · {c.currency})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                      Téléphone ({selectedCountryCfg.prefix}...)
                     </label>
                     <input
                       type="tel"
                       required
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
-                      placeholder="+237677123456"
+                      placeholder={selectedCountryCfg.examplePhone}
                       className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm font-num"
                     />
                   </div>
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                      Secteur
-                    </label>
-                    <select
-                      value={sector}
-                      onChange={(e) => setSector(e.target.value)}
-                      className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
-                    >
-                      <option value="Commerce & Boutique">Commerce & Boutique</option>
-                      <option value="Éducation / École">Éducation / École</option>
-                      <option value="Grossiste / Distribution">Grossiste / Distribution</option>
-                      <option value="Prestations & Services">Prestations & Services</option>
-                    </select>
-                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Secteur
+                  </label>
+                  <select
+                    value={sector}
+                    onChange={(e) => setSector(e.target.value)}
+                    className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
+                  >
+                    <option value="Commerce & Boutique">Commerce & Boutique</option>
+                    <option value="Éducation / École">Éducation / École</option>
+                    <option value="Grossiste / Distribution">Grossiste / Distribution</option>
+                    <option value="Prestations & Services">Prestations & Services</option>
+                  </select>
                 </div>
 
                 <div>
@@ -514,7 +593,7 @@ export function AuthPage() {
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="contact@moncommerce.cm"
+                    placeholder="contact@moncommerce.com"
                     className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
                   />
                 </div>
@@ -541,7 +620,7 @@ export function AuthPage() {
                     className="mt-0.5 rounded border-slate-300"
                   />
                   <span>
-                    Je confirme disposer du consentement de mes clients pour les relancer par SMS/WhatsApp et j’accepte la politique de confidentialité PayReminder.
+                    Je confirme disposer du consentement de mes clients pour les relancer par SMS/WhatsApp et j’accepte la politique de confidentialité {BRAND_NAME}.
                   </span>
                 </label>
 
@@ -582,7 +661,7 @@ export function AuthPage() {
       </main>
 
       <footer className="px-6 py-4 max-w-6xl w-full mx-auto flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
-        <span>PayReminder · Suivi des créances FCFA</span>
+        <span>{BRAND_NAME} · Suivi des créances clients</span>
         <div className="flex items-center gap-4">
           <Link to="/legal/cgu" className="hover:text-slate-700 dark:hover:text-slate-200 hover:underline">
             CGU

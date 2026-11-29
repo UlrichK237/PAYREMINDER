@@ -10,9 +10,11 @@ import type {
   Tenant,
   Tone,
 } from '../types/payreminder';
+import { DEFAULT_CURRENCY_CODE, DEFAULT_TIMEZONE } from '../config/countries';
 import {
-  getCurrentDoualaHour,
+  getCurrentHourInTimezone,
   getDaysOverdue,
+  getTodayInTimezone,
   pickEscalatedTone,
   renderTemplateMessage,
 } from '../utils/formatters';
@@ -74,19 +76,21 @@ export function useReminderActions(deps: UseReminderActionsDeps) {
       );
     }
 
-    const hour = getCurrentDoualaHour();
+    const tenantTz = tenant.timezone || DEFAULT_TIMEZONE;
+    const tenantCurrency = tenant.currency || DEFAULT_CURRENCY_CODE;
+    const hour = getCurrentHourInTimezone(tenantTz);
     const isQuiet =
       tenant.quietHoursStart > tenant.quietHoursEnd
         ? hour >= tenant.quietHoursStart || hour < tenant.quietHoursEnd
         : hour >= tenant.quietHoursStart && hour < tenant.quietHoursEnd;
     if (isQuiet) {
       throw new Error(
-        `Envoi bloqué par les heures de tranquillité (${tenant.quietHoursStart}h–${tenant.quietHoursEnd}h à Douala). Réessayez en journée.`
+        `Envoi bloqué par les heures de tranquillité (${tenant.quietHoursStart}h–${tenant.quietHoursEnd}h, fuseau ${tenantTz}). Réessayez en journée.`
       );
     }
 
     if (demoMode) {
-      const daysOverdue = getDaysOverdue(debt.dueDate);
+      const daysOverdue = getDaysOverdue(debt.dueDate, getTodayInTimezone(tenantTz));
       const tone: Tone = overrideTone || pickEscalatedTone(daysOverdue, tenant.autoEscalate);
       const whatsappAllowed = PLANS[tenant.plan].whatsappEnabled;
       const requestedChannel: Channel = whatsappAllowed ? overrideChannel || debtor.preferredChannel : 'sms';
@@ -96,12 +100,19 @@ export function useReminderActions(deps: UseReminderActionsDeps) {
         messageTemplates.find((t) => t.tone === tone) ||
         messageTemplates[0];
 
-      const bodyText = renderTemplateMessage(template?.body || '', {
-        nom: debtor.name,
-        montant_restant: debt.remainingAmount,
-        echeance: debt.dueDate,
-        entreprise: tenant.name,
-      });
+      const bodyText = renderTemplateMessage(
+        template?.body || '',
+        {
+          nom: debtor.name,
+          montant_restant: debt.remainingAmount,
+          echeance: debt.dueDate,
+          entreprise: tenant.name,
+        },
+        {
+          currency: tenantCurrency,
+          timezone: tenantTz,
+        }
+      );
 
       const remId = makeId('rem');
       const logId = makeId('log');
