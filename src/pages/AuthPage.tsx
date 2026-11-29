@@ -325,9 +325,7 @@ export function AuthPage() {
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col">
       <header className="px-6 py-4 flex items-center justify-between max-w-6xl w-full mx-auto">
-        <span className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">
-          {BRAND_NAME}
-        </span>
+        <BrandLogo variant="full" title={BRAND_NAME} className="h-10 w-auto text-emerald-700 dark:text-white" />
         <button
           type="button"
           onClick={toggleTheme}
