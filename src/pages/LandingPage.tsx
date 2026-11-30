@@ -170,7 +170,7 @@ export function LandingPage() {
 
       {/* En-tête */}
       <header className="absolute inset-x-0 top-0 z-20">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-5">
+        <div className="mx-auto flex max-w-[1760px] items-center justify-between px-6 py-5 sm:px-10 lg:px-16 xl:px-24">
           <Link to="/" aria-label={`${BRAND_NAME}, accueil`} className="block rounded-lg focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-emerald-300/50">
             <BrandLogo variant="full" title={BRAND_NAME} className="h-9 w-auto text-white" />
           </Link>
@@ -184,23 +184,23 @@ export function LandingPage() {
       </header>
 
       {/* Contenu */}
-      <main className="relative z-10 mx-auto grid w-full max-w-6xl flex-1 items-center gap-12 px-6 pb-14 pt-28 lg:grid-cols-[1.1fr_0.9fr] lg:gap-16">
+      <main className="relative z-10 mx-auto grid w-full max-w-[1760px] flex-1 items-center gap-12 px-6 pb-14 pt-28 sm:px-10 lg:grid-cols-[1.1fr_0.9fr] lg:gap-16 lg:px-16 xl:gap-24 xl:px-24">
         <div>
-          <p className="ek-in text-xs font-semibold uppercase tracking-[0.16em] text-emerald-200/80 sm:text-sm">
+          <p className="ek-in text-xs font-semibold uppercase tracking-[0.16em] text-emerald-200/80 sm:text-sm xl:text-base">
             Suivi des créances · WhatsApp et SMS
           </p>
-          <h1 className="ek-in mt-4 text-5xl font-bold leading-[1.02] tracking-tight sm:text-6xl lg:text-7xl" style={delay(0.1)}>
+          <h1 className="ek-in mt-4 text-5xl font-bold leading-[1.02] tracking-tight sm:text-6xl lg:text-7xl xl:text-8xl" style={delay(0.1)}>
             <span className="block text-[#F5B301]">{BRAND_NAME}&nbsp;!</span>
             <span className="block text-balance">Vos clients ont payé.</span>
           </h1>
-          <p className="ek-in mt-6 max-w-xl text-base leading-relaxed text-white/75 sm:text-lg" style={delay(0.25)}>
+          <p className="ek-in mt-6 max-w-xl text-base leading-relaxed text-white/75 sm:text-lg xl:max-w-2xl xl:text-xl" style={delay(0.25)}>
             Des rappels polis par WhatsApp et SMS, et le suivi de chaque franc encaissé. Pour les commerçants, les écoles
             et les entreprises d’Afrique.
           </p>
           <div className="ek-in mt-9 flex flex-wrap items-center gap-x-6 gap-y-4" style={delay(0.4)}>
             <Link
               to="/connexion"
-              className="inline-flex items-center gap-2 rounded-full bg-white px-8 py-3.5 text-base font-semibold text-emerald-800 shadow-lg shadow-black/25 transition hover:bg-emerald-50 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-emerald-300/50"
+              className="inline-flex items-center gap-2 rounded-full bg-white px-8 py-3.5 text-base font-semibold text-emerald-800 xl:px-10 xl:py-4 xl:text-lg shadow-lg shadow-black/25 transition hover:bg-emerald-50 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-emerald-300/50"
             >
               Connexion
               <ArrowRight className="h-5 w-5" aria-hidden="true" />
@@ -212,7 +212,7 @@ export function LandingPage() {
               Essayer la démo
             </Link>
           </div>
-          <ul className="ek-in mt-10 flex flex-wrap gap-x-7 gap-y-3 text-sm text-white/65" style={delay(0.55)}>
+          <ul className="ek-in mt-10 flex flex-wrap gap-x-7 gap-y-3 text-sm text-white/65 xl:text-base" style={delay(0.55)}>
             <li className="flex items-center gap-2">
               <BellRing className="h-4 w-4 text-[#F5B301]" aria-hidden="true" /> Rappels automatiques
             </li>
@@ -226,7 +226,7 @@ export function LandingPage() {
         </div>
 
         {/* Histoire en trois temps : rappel, paiement, total */}
-        <div className="ek-in mx-auto w-full max-w-md" style={delay(0.5)}>
+        <div className="ek-in mx-auto w-full max-w-md xl:max-w-lg 2xl:max-w-xl" style={delay(0.5)}>
           <div className="ek-float space-y-3" role="img" aria-label="Exemple : un rappel est envoyé, le client paie, le total récupéré augmente.">
             <div className="ek-card ek-c1 rounded-2xl border border-white/10 bg-white/[0.07] p-4 shadow-xl shadow-black/20">
               <div className="flex items-center gap-2 text-xs text-emerald-200/80">
@@ -261,7 +261,7 @@ export function LandingPage() {
         </div>
       </main>
 
-      <footer className="relative z-10 mx-auto flex w-full max-w-6xl flex-wrap gap-x-5 gap-y-1 px-6 pb-6 text-xs text-white/45">
+      <footer className="relative z-10 mx-auto flex w-full max-w-[1760px] flex-wrap gap-x-5 gap-y-1 px-6 pb-6 text-xs text-white/45 sm:px-10 lg:px-16 xl:px-24">
         <span>© {new Date().getFullYear()} {BRAND_NAME}</span>
         <Link to="/legal/cgu" className="hover:text-white/80">CGU</Link>
         <Link to="/legal/confidentialite" className="hover:text-white/80">Confidentialité</Link>
