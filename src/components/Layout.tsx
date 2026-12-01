@@ -168,7 +168,7 @@ export function Layout({ children, onQuickNewDebt }: LayoutProps) {
             <button
               type="button"
               onClick={onQuickNewDebt}
-              className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-medium transition-colors whitespace-nowrap shrink-0"
+              className={`${location.pathname === '/' || location.pathname === '/dettes' ? 'max-lg:hidden ' : ''}inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 ...(le reste de tes classes, inchangé)`}
             >
               <Plus className="w-4 h-4" />
               <span className="hidden sm:inline">Nouvelle dette</span>

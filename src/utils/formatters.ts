@@ -10,7 +10,7 @@ import {
 import type { Debt, DebtStatus, PaymentMethod, Tone } from '../types/payreminder';
 
 export const DOUALA_TIMEZONE = DEFAULT_TIMEZONE;
-
+export const APP_LOCALE = 'fr-FR';
 /**
  * Formate un montant entier dans la devise spécifiée avec Intl.NumberFormat.
  * Utilise zéro décimale pour les devises sans centimes courants (XAF, XOF).
@@ -18,14 +18,10 @@ export const DOUALA_TIMEZONE = DEFAULT_TIMEZONE;
 export function formatMoney(
   amount: number,
   currency: CurrencyCode = DEFAULT_CURRENCY_CODE,
-  locale?: string
+  locale: string = APP_LOCALE
 ): string {
   const safe = Math.round(Number.isFinite(amount) ? amount : 0);
-  const resolvedLocale =
-    locale ??
-    (typeof window !== 'undefined' && typeof navigator !== 'undefined' && navigator.language
-      ? navigator.language
-      : 'fr-FR');
+  const resolvedLocale = locale;
   const zeroDecimals = currency === 'XAF' || currency === 'XOF';
   const formatted = new Intl.NumberFormat(resolvedLocale, {
     style: 'currency',
