@@ -324,7 +324,7 @@ export function AuthPage() {
   // Écran 3 : Connexion / Inscription + Accès rapide Démo multi-pays
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col">
-      <header className="px-6 py-4 lg:px-12 xl:px-16 flex items-center justify-between max-w-[1600px] w-full mx-auto">
+      <header className="ek-page-in px-6 py-4 lg:px-12 xl:px-16 flex items-center justify-between max-w-[1600px] w-full mx-auto">
         <BrandLogo variant="full" title={BRAND_NAME} className="h-10 w-auto text-emerald-700 dark:text-white" />
         <button
           type="button"
@@ -336,7 +336,7 @@ export function AuthPage() {
         </button>
       </header>
 
-      <main className="flex-1 max-w-[1600px] w-full mx-auto px-4 sm:px-6 lg:px-12 xl:px-16 py-6 lg:py-12 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 xl:gap-20 items-center">
+      <main className="ek-page-in ek-page-in-delay flex-1 max-w-[1600px] w-full mx-auto px-4 sm:px-6 lg:px-12 xl:px-16 py-6 lg:py-12 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 xl:gap-20 items-center">
         {/* Colonne présentation (secondaire sous lg, à gauche à partir de lg) */}
         <div className="order-2 lg:order-1 lg:col-span-6 flex flex-col gap-6">
           <div className="order-2 lg:order-1 space-y-3">
@@ -658,7 +658,7 @@ export function AuthPage() {
         </div>
       </main>
 
-      <footer className="px-6 py-4 lg:px-12 xl:px-16 max-w-[1600px] w-full mx-auto flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
+      <footer className="ek-page-in ek-page-in-delay px-6 py-4 lg:px-12 xl:px-16 max-w-[1600px] w-full mx-auto flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
         <span>{BRAND_NAME} · Suivi des créances clients</span>
         <div className="flex items-center gap-4">
           <Link to="/legal/cgu" className="hover:text-slate-700 dark:hover:text-slate-200 hover:underline">

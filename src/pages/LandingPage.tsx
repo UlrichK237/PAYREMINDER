@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { ArrowRight, BellRing, Check, ShieldCheck, Wallet } from 'lucide-react';
 import BrandLogo from '../components/BrandLogo';
 import { BRAND_NAME } from '../config/brand';
@@ -48,6 +48,11 @@ const CSS = `
 @keyframes ek-bar{0%,57%{width:38%}72%,100%{width:78%}}
 @keyframes ek-in{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
 .ek-in{animation:ek-in .9s cubic-bezier(.2,.7,.2,1) both}
+/* Transition vers la page de connexion : un rideau s'étend depuis le point de clic */
+.ek-curtain{position:fixed;inset:0;z-index:60;clip-path:circle(0px at var(--cx) var(--cy));animation:ek-curtain 600ms cubic-bezier(.65,0,.35,1) forwards}
+@keyframes ek-curtain{to{clip-path:circle(var(--r) at var(--cx) var(--cy))}}
+.ek-leaving .ek-content{animation:ek-leave 420ms cubic-bezier(.4,0,1,1) forwards}
+@keyframes ek-leave{to{opacity:0;transform:translateY(-10px) scale(.985)}}
 /* Mode léger : activé automatiquement si l'appareil n'est pas assez fluide */
 .ek-lite .ek-blob,.ek-lite .ek-float{animation:none!important}
 .ek-lite .ek-coin{display:none}
@@ -123,11 +128,37 @@ function useLiteMode() {
 export function LandingPage() {
   const allowVideo = useAllowVideo(HERO_VIDEO_SRC);
   const lite = useLiteMode();
+  const navigate = useNavigate();
+  const [leave, setLeave] = useState<{ x: number; y: number; r: number; dark: boolean } | null>(null);
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+
+  /** Clic sur « Connexion » : petit rideau depuis le point de clic, puis page de connexion. */
+  const goToLogin = (e: MouseEvent<HTMLAnchorElement>) => {
+    // Clic molette, Ctrl, Cmd, Maj : on laisse le navigateur ouvrir le lien normalement.
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    if (leave) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      navigate('/connexion');
+      return;
+    }
+    const r = e.currentTarget.getBoundingClientRect();
+    // Pointeur absent (touche Entrée) : on part du centre du bouton.
+    const x = e.clientX || r.left + r.width / 2;
+    const y = e.clientY || r.top + r.height / 2;
+    // Rayon exact jusqu'au coin le plus éloigné : le rideau finit de couvrir l'écran au moment du changement de page.
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const radius = Math.ceil(Math.max(Math.hypot(x, y), Math.hypot(w - x, y), Math.hypot(x, h - y), Math.hypot(w - x, h - y))) + 2;
+    setLeave({ x, y, r: radius, dark: document.documentElement.classList.contains('dark') });
+    timer.current = window.setTimeout(() => navigate('/connexion'), 560);
+  };
   const delay = (s: number) => ({ animationDelay: `${s}s` });
 
   return (
     <div
-      className={`relative flex min-h-[100svh] flex-col overflow-hidden text-white${lite ? ' ek-lite' : ''}`}
+      className={`relative flex min-h-[100svh] flex-col overflow-hidden text-white${lite ? ' ek-lite' : ''}${leave ? ' ek-leaving' : ''}`}
       style={{ background: 'linear-gradient(160deg,#022C22 0%,#064E3B 48%,#0B1220 100%)' }}
     >
       <style>{CSS}</style>
@@ -169,13 +200,14 @@ export function LandingPage() {
       </div>
 
       {/* En-tête */}
-      <header className="absolute inset-x-0 top-0 z-20">
+      <header className="ek-content absolute inset-x-0 top-0 z-20">
         <div className="mx-auto flex max-w-[1760px] items-center justify-between px-6 py-5 sm:px-10 lg:px-16 xl:px-24">
           <Link to="/" aria-label={`${BRAND_NAME}, accueil`} className="block rounded-lg focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-emerald-300/50">
             <BrandLogo variant="full" title={BRAND_NAME} className="h-9 w-auto text-white" />
           </Link>
           <Link
             to="/connexion"
+            onClick={goToLogin}
             className="rounded-full border border-white/25 px-5 py-2 text-sm font-medium text-white/90 transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-emerald-300/50"
           >
             Connexion
@@ -184,7 +216,7 @@ export function LandingPage() {
       </header>
 
       {/* Contenu */}
-      <main className="relative z-10 mx-auto grid w-full max-w-[1760px] flex-1 items-center gap-12 px-6 pb-14 pt-28 sm:px-10 lg:grid-cols-[1.1fr_0.9fr] lg:gap-16 lg:px-16 xl:gap-24 xl:px-24">
+      <main className="ek-content relative z-10 mx-auto grid w-full max-w-[1760px] flex-1 items-center gap-12 px-6 pb-14 pt-28 sm:px-10 lg:grid-cols-[1.1fr_0.9fr] lg:gap-16 lg:px-16 xl:gap-24 xl:px-24">
         <div>
           <p className="ek-in text-xs font-semibold uppercase tracking-[0.16em] text-emerald-200/80 sm:text-sm xl:text-base">
             Suivi des créances · WhatsApp et SMS
@@ -200,6 +232,7 @@ export function LandingPage() {
           <div className="ek-in mt-9 flex flex-wrap items-center gap-x-6 gap-y-4" style={delay(0.4)}>
             <Link
               to="/connexion"
+            onClick={goToLogin}
               className="inline-flex items-center gap-2 rounded-full bg-white px-8 py-3.5 text-base font-semibold text-emerald-800 xl:px-10 xl:py-4 xl:text-lg shadow-lg shadow-black/25 transition hover:bg-emerald-50 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-emerald-300/50"
             >
               Connexion
@@ -207,6 +240,7 @@ export function LandingPage() {
             </Link>
             <Link
               to="/connexion"
+            onClick={goToLogin}
               className="text-sm font-medium text-white/80 underline decoration-white/30 underline-offset-4 transition hover:text-white hover:decoration-white/70 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-emerald-300/50"
             >
               Essayer la démo
@@ -261,11 +295,26 @@ export function LandingPage() {
         </div>
       </main>
 
-      <footer className="relative z-10 mx-auto flex w-full max-w-[1760px] flex-wrap gap-x-5 gap-y-1 px-6 pb-6 text-xs text-white/45 sm:px-10 lg:px-16 xl:px-24">
+      <footer className="ek-content relative z-10 mx-auto flex w-full max-w-[1760px] flex-wrap gap-x-5 gap-y-1 px-6 pb-6 text-xs text-white/45 sm:px-10 lg:px-16 xl:px-24">
         <span>© {new Date().getFullYear()} {BRAND_NAME}</span>
         <Link to="/legal/cgu" className="hover:text-white/80">CGU</Link>
         <Link to="/legal/confidentialite" className="hover:text-white/80">Confidentialité</Link>
       </footer>
+
+      {leave && (
+        <div
+          aria-hidden="true"
+          className="ek-curtain"
+          style={
+            {
+              ['--cx' as string]: `${leave.x}px`,
+              ['--cy' as string]: `${leave.y}px`,
+              ['--r' as string]: `${leave.r}px`,
+              background: leave.dark ? '#020617' : '#F8FAFC',
+            } as CSSProperties
+          }
+        />
+      )}
     </div>
   );
 }
