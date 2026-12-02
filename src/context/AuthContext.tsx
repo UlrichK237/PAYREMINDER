@@ -4,6 +4,7 @@ import {
   GoogleAuthProvider,
   onAuthStateChanged,
   sendEmailVerification,
+  sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
@@ -51,6 +52,7 @@ interface AuthContextValue {
     country?: CountryCode;
   }) => Promise<void>;
   loginWithGoogle: () => Promise<void>;
+  resetPassword: (email: string) => Promise<void>;
   resendVerificationEmail: () => Promise<void>;
   refreshAuthUser: () => Promise<void>;
   createCompanyForCurrentUser: (params: {
@@ -87,6 +89,10 @@ function mapFirebaseAuthError(err: unknown): string {
       return 'Le mot de passe doit contenir au moins 6 caractères.';
     case 'auth/invalid-email':
       return 'Adresse email invalide.';
+    case 'auth/network-request-failed':
+      return 'Erreur réseau. Vérifiez votre connexion internet et réessayez.';
+    case 'auth/too-many-requests':
+      return 'Trop de demandes envoyées. Patientez quelques instants avant de réessayer.';
     case 'auth/operation-not-allowed':
       return "La connexion par email/mot de passe n'est pas encore activée dans votre console Firebase (Authentication > Sign-in method). Utilisez le bouton Google ou le Mode Démonstration.";
     case 'auth/popup-closed-by-user':
@@ -341,6 +347,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const resetPassword = async (email: string) => {
+    setErrorMessage(null);
+    if (demoMode) return;
+    try {
+      await sendPasswordResetEmail(auth, email.trim());
+    } catch (err) {
+      const code = (err as { code?: string })?.code || '';
+      if (code === 'auth/user-not-found') {
+        // Ne jamais révéler si un compte existe pour cette adresse email
+        return;
+      }
+      const msg = mapFirebaseAuthError(err);
+      setErrorMessage(msg);
+      throw err;
+    }
+  };
+
   const resendVerificationEmail = async () => {
     setErrorMessage(null);
     if (!auth.currentUser) return;
@@ -454,6 +477,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         loginWithEmail,
         registerWithEmail,
         loginWithGoogle,
+        resetPassword,
         resendVerificationEmail,
         refreshAuthUser,
         createCompanyForCurrentUser,

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { CheckCircle2, MailCheck, Moon, RefreshCw, ShieldCheck, Store, Sun, GraduationCap, ShoppingBag } from 'lucide-react';
 import { BRAND_NAME } from '../config/brand';
@@ -24,6 +24,7 @@ export function AuthPage() {
     loginWithEmail,
     registerWithEmail,
     loginWithGoogle,
+    resetPassword,
     resendVerificationEmail,
     refreshAuthUser,
     createCompanyForCurrentUser,
@@ -45,7 +46,18 @@ export function AuthPage() {
   const [consentAccepted, setConsentAccepted] = useState(true);
   const [localError, setLocalError] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
+  const [resetSuccessMsg, setResetSuccessMsg] = useState<string | null>(null);
+  const [resetSubmitting, setResetSubmitting] = useState(false);
+  const [resetCooldown, setResetCooldown] = useState(0);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (resetCooldown <= 0) return;
+    const timer = window.setInterval(() => {
+      setResetCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [resetCooldown]);
 
   const selectedCountryCfg = getCountryConfig(country);
 
@@ -61,6 +73,7 @@ export function AuthPage() {
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLocalError(null);
+    setResetSuccessMsg(null);
     clearError();
     setSubmitting(true);
     try {
@@ -69,6 +82,39 @@ export function AuthPage() {
       // Handled by AuthContext
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleForgotPassword = async () => {
+    if (resetSubmitting || resetCooldown > 0) return;
+    setLocalError(null);
+    setResetSuccessMsg(null);
+    clearError();
+
+    const trimmed = email.trim();
+    if (!trimmed) {
+      setLocalError("Saisissez d'abord votre adresse email");
+      return;
+    }
+
+    setResetSubmitting(true);
+    try {
+      await resetPassword(trimmed);
+      setResetSuccessMsg(
+        "Si un compte existe pour cette adresse, un email de réinitialisation vient d'être envoyé."
+      );
+      setResetCooldown(30);
+    } catch (err) {
+      const code = (err as { code?: string })?.code || '';
+      if (code === 'auth/invalid-email') {
+        setLocalError('Adresse email invalide.');
+      } else if (code === 'auth/network-request-failed') {
+        setLocalError('Erreur réseau. Vérifiez votre connexion internet et réessayez.');
+      } else if (code === 'auth/too-many-requests') {
+        setLocalError('Trop de demandes envoyées. Patientez quelques instants avant de réessayer.');
+      }
+    } finally {
+      setResetSubmitting(false);
     }
   };
 
@@ -433,6 +479,7 @@ export function AuthPage() {
                 onClick={() => {
                   setMode('login');
                   setLocalError(null);
+                  setResetSuccessMsg(null);
                   clearError();
                 }}
                 className={`flex-1 min-h-[42px] text-sm font-medium rounded-lg transition-colors ${
@@ -448,6 +495,7 @@ export function AuthPage() {
                 onClick={() => {
                   setMode('register');
                   setLocalError(null);
+                  setResetSuccessMsg(null);
                   clearError();
                 }}
                 className={`flex-1 min-h-[42px] text-sm font-medium rounded-lg transition-colors ${
@@ -487,7 +535,30 @@ export function AuthPage() {
                     placeholder="••••••••"
                     className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
                   />
+                  <div className="mt-1 flex justify-end">
+                    <button
+                      type="button"
+                      disabled={resetSubmitting || resetCooldown > 0}
+                      onClick={() => void handleForgotPassword()}
+                      className="min-h-[44px] px-1 inline-flex items-center text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-emerald-700 dark:hover:text-emerald-400 hover:underline underline-offset-4 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 disabled:opacity-50 disabled:cursor-not-allowed disabled:no-underline transition-colors"
+                    >
+                      {resetSubmitting
+                        ? 'Envoi en cours...'
+                        : resetCooldown > 0
+                        ? `Mot de passe oublié ? (${resetCooldown} s)`
+                        : 'Mot de passe oublié ?'}
+                    </button>
+                  </div>
                 </div>
+
+                {resetSuccessMsg && (
+                  <p
+                    role="status"
+                    className="text-xs text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200/70 dark:border-emerald-900/60 p-3 rounded-xl"
+                  >
+                    {resetSuccessMsg}
+                  </p>
+                )}
 
                 {(localError || errorMessage) && (
                   <p className="text-xs text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/40 p-3 rounded-xl">
